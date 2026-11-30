@@ -14,6 +14,7 @@ import {
 	Square,
 	CheckCircle2,
 	AlertCircle,
+	Network,
 } from 'lucide-react';
 import {
 	IConfigDevice,
@@ -44,6 +45,8 @@ export const DeviceEditModal: React.FC<DeviceEditModalProps> = ({ isOpen, onClos
 		client_id: '',
 		location: '',
 		hardware_model: '',
+		vpn_ip: '',
+		ssh_port: 22,
 		operational_start: '',
 		operational_end: '',
 		total_cameras: 0,
@@ -73,6 +76,8 @@ export const DeviceEditModal: React.FC<DeviceEditModalProps> = ({ isOpen, onClos
 				client_id: freshDevice.client_id || '',
 				location: freshDevice.location || '',
 				hardware_model: freshDevice.hardware_model || '',
+				vpn_ip: freshDevice.vpn_ip || '',
+				ssh_port: freshDevice.ssh_port ?? 22,
 				operational_start: freshDevice.operational_start ? freshDevice.operational_start.substring(0, 5) : '',
 				operational_end: freshDevice.operational_end ? freshDevice.operational_end.substring(0, 5) : '',
 				total_cameras: initialSelected.length > 0 ? initialSelected.length : Number(initialTotal) || 0,
@@ -129,6 +134,8 @@ export const DeviceEditModal: React.FC<DeviceEditModalProps> = ({ isOpen, onClos
 					client_id: formData.client_id.trim() ? formData.client_id.trim() : null,
 					location: formData.location.trim(),
 					hardware_model: formData.hardware_model.trim() || undefined,
+					vpn_ip: formData.vpn_ip.trim(),
+					ssh_port: Number(formData.ssh_port) || 22,
 					operational_start: formData.operational_start.trim() ? formData.operational_start.trim() : null,
 					operational_end: formData.operational_end.trim() ? formData.operational_end.trim() : null,
 					has_dvr: formData.has_dvr,
@@ -271,6 +278,39 @@ export const DeviceEditModal: React.FC<DeviceEditModalProps> = ({ isOpen, onClos
 								placeholder="e.g. Raspberry Pi 4 / Industrial GW"
 								disabled={isPending}
 								className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#0073ea] transition-all"
+							/>
+						</div>
+					</div>
+
+					{/* VPN / SSH Host Reachability Config */}
+					<div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+						<div className="sm:col-span-2">
+							<label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5 flex items-center gap-1.5">
+								<Network className="size-3.5 text-[#0073ea]" />
+								VPN / SSH Host IP
+							</label>
+							<input
+								type="text"
+								value={formData.vpn_ip}
+								onChange={(e) => setFormData({ ...formData, vpn_ip: e.target.value })}
+								placeholder="e.g. 10.10.1.25 (untuk 2-layer host probe)"
+								disabled={isPending}
+								className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 text-slate-900 dark:text-white font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#0073ea] transition-all"
+							/>
+						</div>
+						<div>
+							<label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1.5">
+								SSH Port
+							</label>
+							<input
+								type="number"
+								min={1}
+								max={65535}
+								value={formData.ssh_port}
+								onChange={(e) => setFormData({ ...formData, ssh_port: Number(e.target.value) || 22 })}
+								placeholder="22"
+								disabled={isPending}
+								className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 text-slate-900 dark:text-white font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#0073ea] transition-all"
 							/>
 						</div>
 					</div>

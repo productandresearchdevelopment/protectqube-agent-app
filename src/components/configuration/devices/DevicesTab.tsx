@@ -11,12 +11,14 @@ import {
 	Filter,
 	X,
 	Calendar,
+	Activity,
 } from 'lucide-react';
 import {
 	IConfigDevice,
 	useConfigDevices,
 	useClients,
 	exportDevicesRawMqtt,
+	useTriggerLazyProbeCycle,
 } from '@/store/api/system';
 import { DataTable, ColumnDef, IPaginationData } from '@/components/ui';
 import { DeviceEditModal } from './DeviceEditModal';
@@ -45,6 +47,8 @@ export const DevicesTab: React.FC = () => {
 	const [selectedStatus, setSelectedStatus] = useState<string>('all');
 	const [page, setPage] = useState(1);
 	const [pageSize, setPageSize] = useState(10);
+	const [sortBy, setSortBy] = useState<string | null>(null);
+	const [sortOrder, setSortOrder] = useState<'asc' | 'desc' | null>(null);
 
 	const [selectedDeviceIds, setSelectedDeviceIds] = useState<string[]>([]);
 	const [isExporting, setIsExporting] = useState(false);
@@ -56,6 +60,25 @@ export const DevicesTab: React.FC = () => {
 	const [editingDevice, setEditingDevice] = useState<IConfigDevice | null>(null);
 	const [isModalOpen, setIsModalOpen] = useState(false);
 
+	const lazyProbeCycleMutation = useTriggerLazyProbeCycle();
+
+	const handleRunLazyProbeAll = async () => {
+		if (lazyProbeCycleMutation.isPending) return;
+		try {
+			const s = await lazyProbeCycleMutation.mutateAsync();
+			if (s.configured === 0) {
+				toast.info('Belum ada device yang diisi VPN / SSH IP.');
+			} else {
+				toast.success(
+					`Host Ping selesai: ${s.configured} ber-IP (${s.skipped_mqtt_online} Online MQTT, ${s.probed} dicek → ${s.agent_down} Agent Down, ${s.hard_offline} Offline)`
+				);
+			}
+		} catch (err: unknown) {
+			const error = err as Error;
+			toast.error(error.message || 'Gagal menjalankan Host Ping cycle');
+		}
+	};
+
 	const { data: clientsResponse } = useClients({ all: true });
 	const clientsList = clientsResponse?.data || [];
 
@@ -63,6 +86,8 @@ export const DevicesTab: React.FC = () => {
 		search: search.trim() || undefined,
 		client_id: selectedClient === 'all' ? undefined : selectedClient,
 		is_active: selectedStatus === 'all' ? undefined : selectedStatus === 'active',
+		sort_by: sortBy,
+		sort_order: sortOrder,
 		page,
 		page_size: pageSize,
 	});
@@ -173,6 +198,8 @@ export const DevicesTab: React.FC = () => {
 				id: 'location',
 				header: 'Location',
 				accessorKey: 'location',
+				sortable: true,
+				defaultSortOrder: 'asc',
 				className: 'min-w-[220px] max-w-[320px]',
 				cell: (device) => (
 					<span
@@ -187,6 +214,8 @@ export const DevicesTab: React.FC = () => {
 				id: 'name',
 				header: 'Gateway ID',
 				accessorKey: 'name',
+				sortable: true,
+				defaultSortOrder: 'asc',
 				className: 'whitespace-nowrap',
 				cell: (device) => (
 					<span className="font-bold font-mono text-slate-900 dark:text-white text-xs whitespace-nowrap">
@@ -195,9 +224,54 @@ export const DevicesTab: React.FC = () => {
 				),
 			},
 			{
+				id: 'vpn_ip',
+				header: 'VPN / SSH IP',
+				align: 'center',
+				sortable: true,
+				defaultSortOrder: 'asc',
+				className: 'whitespace-nowrap',
+				cell: (device) =>
+					device.vpn_ip ? (
+						<span
+							title={
+								device.host_reachable === true
+									? 'Host Reachable (TCP:SSH OK)'
+									: device.host_reachable === false
+										? 'Host Unreachable (Timeout / Offline)'
+										: 'Belum di-probe'
+							}
+							className={`inline-flex items-center gap-1.5 font-mono text-xs font-semibold px-2.5 py-0.5 rounded-full border whitespace-nowrap transition-all ${
+								device.host_reachable === false
+									? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/45 shadow-[0_0_10px_rgba(244,63,94,0.28)]'
+									: device.host_reachable === true
+										? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/35'
+										: 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700/80'
+							}`}
+						>
+							<span
+								className={`size-1.5 rounded-full shrink-0 ${
+									device.host_reachable === false
+										? 'bg-rose-500 animate-pulse'
+										: device.host_reachable === true
+											? 'bg-emerald-500'
+											: 'bg-slate-400'
+								}`}
+							/>
+							<span>
+								{device.vpn_ip}
+								{device.ssh_port && device.ssh_port !== 22 ? `:${device.ssh_port}` : ''}
+							</span>
+						</span>
+					) : (
+						<span className="text-slate-400 dark:text-slate-500 text-xs">-</span>
+					),
+			},
+			{
 				id: 'client_name',
 				header: 'Client',
 				align: 'center',
+				sortable: true,
+				defaultSortOrder: 'asc',
 				className: 'whitespace-nowrap',
 				cell: (device) =>
 					device.client_name ? (
@@ -237,6 +311,8 @@ export const DevicesTab: React.FC = () => {
 				id: 'status',
 				header: 'Status',
 				align: 'center',
+				sortable: true,
+				defaultSortOrder: 'desc',
 				className: 'whitespace-nowrap',
 				cell: (device) => (
 					<span
@@ -484,6 +560,20 @@ export const DevicesTab: React.FC = () => {
 							)}
 						</>
 					)}
+					<button
+						type="button"
+						disabled={lazyProbeCycleMutation.isPending}
+						onClick={handleRunLazyProbeAll}
+						className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-100 dark:bg-slate-800/90 hover:border-[#0073ea]/50 text-slate-700 dark:text-slate-200 transition-all shadow-xs cursor-pointer disabled:opacity-50"
+						title="Jalankan cek TCP:SSH sekarang untuk semua device ber-IP yang MQTT-nya diam > 15 menit"
+					>
+						{lazyProbeCycleMutation.isPending ? (
+							<Loader2 className="size-3.5 animate-spin text-[#0073ea]" />
+						) : (
+							<Activity className="size-3.5 text-[#0073ea] dark:text-[#3894ff]" />
+						)}
+						<span>{lazyProbeCycleMutation.isPending ? 'Checking...' : 'Check Host Ping'}</span>
+					</button>
 					{selectedCount > 0 && (
 						<button
 							type="button"
@@ -564,6 +654,13 @@ export const DevicesTab: React.FC = () => {
 				onPageChange={(p) => setPage(p)}
 				onPageSizeChange={(size) => {
 					setPageSize(size);
+					setPage(1);
+				}}
+				sortBy={sortBy}
+				sortOrder={sortOrder}
+				onSortChange={(col, order) => {
+					setSortBy(col);
+					setSortOrder(order);
 					setPage(1);
 				}}
 				pageSizeOptions={[10, 20, 50, 100, 500, 1000]}

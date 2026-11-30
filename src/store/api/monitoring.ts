@@ -220,7 +220,7 @@ export const useSystemHealthDashboard = (filters?: ISystemHealthFilters) => {
   return useQuery({
     queryKey: ["systemHealthDashboard", filters],
     queryFn: () => fetchSystemHealthDashboard(filters),
-    refetchInterval: 10000,
+    refetchInterval: 60000,
   });
 };
 
@@ -425,7 +425,7 @@ export const useCellularDashboard = (filters?: ICellularFilters) => {
   return useQuery({
     queryKey: ["cellularDashboard", filters],
     queryFn: () => fetchCellularDashboard(filters),
-    refetchInterval: 10000,
+    refetchInterval: 60000,
   });
 };
 
@@ -561,7 +561,7 @@ export const useDVRDashboard = (filters?: IDVRFilters) => {
   return useQuery({
     queryKey: ["dvrDashboard", filters],
     queryFn: () => fetchDVRDashboard(filters),
-    refetchInterval: 10000,
+    refetchInterval: 60000,
   });
 };
 
@@ -1487,7 +1487,7 @@ export const useGatewayDetail = (gatewayId: string | null) => {
     queryKey: ["gatewayDetail", gatewayId],
     queryFn: () => (gatewayId ? fetchGatewayDetail(gatewayId) : null),
     enabled: !!gatewayId,
-    refetchInterval: 10000,
+    refetchInterval: 60000,
   });
 };
 
@@ -1645,7 +1645,7 @@ export const useCellularGatewayDetail = (gatewayId: string | null) => {
     queryKey: ["cellularGatewayDetail", gatewayId],
     queryFn: () => (gatewayId ? fetchCellularGatewayDetail(gatewayId) : null),
     enabled: !!gatewayId,
-    refetchInterval: 10000,
+    refetchInterval: 60000,
   });
 };
 
@@ -1703,7 +1703,7 @@ export const useGatewaySystemLogs = (
         ? fetchGatewaySystemLogs(gatewayId, date, search, level)
         : null,
     enabled: Boolean(gatewayId),
-    refetchInterval: 15000,
+    refetchInterval: 60000,
   });
 };
 
@@ -1839,7 +1839,7 @@ export const useDVRGatewayDetail = (gatewayId: string | null) => {
     queryKey: ["dvrGatewayDetail", gatewayId],
     queryFn: () => (gatewayId ? fetchDVRGatewayDetail(gatewayId) : null),
     enabled: !!gatewayId,
-    refetchInterval: 10000,
+    refetchInterval: 60000,
   });
 };
 
@@ -2474,3 +2474,298 @@ export const useIncidentAnalytics = (params?: IIncidentAnalyticsParams) => {
     staleTime: 15000,
   });
 };
+
+// ============================================================================
+// AI OPS OBSERVATORY & SLA RELIABILITY ANALYTICS TYPES & HOOKS
+// ============================================================================
+
+export interface IObservatoryOverview {
+  status: string;
+  last_sync_wib: string;
+  total_devices: number;
+  smartbox_putih_total: number;
+  smartbox_hitam_total: number;
+  online_total: number;
+  online_putih: number;
+  online_hitam: number;
+  offline_total: number;
+  offline_putih: number;
+  offline_hitam: number;
+  total_incidents: number;
+  clients: string[];
+}
+
+export interface IObservatoryTrendPoint {
+  bucket_utc: string;
+  bucket_wib: string;
+  total_online: number;
+  total_offline: number;
+  putih_online: number;
+  putih_offline: number;
+  hitam_online: number;
+  hitam_offline: number;
+  reasons: Record<string, { total: number; putih: number; hitam: number }>;
+  providers: Record<string, number>;
+}
+
+export interface IObservatoryTrendResponse {
+  granularity: "hour" | "day";
+  days: number;
+  total_devices: number;
+  total_putih: number;
+  total_hitam: number;
+  points: IObservatoryTrendPoint[];
+}
+
+export interface IObservatoryIncidentTrendPoint {
+  bucket_utc: string;
+  bucket_wib: string;
+  total_offline: number;
+  putih_offline: number;
+  hitam_offline: number;
+  total_incidents: number;
+  cellular: { total: number; hitam: number; putih: number };
+  cpu_dvr: { total: number; hitam: number; putih: number };
+  cpu_modem: { total: number; hitam: number; putih: number };
+}
+
+export interface IObservatoryIncidentTrendResponse {
+  granularity: "hour" | "day";
+  days: number;
+  points: IObservatoryIncidentTrendPoint[];
+}
+
+export interface IObservatoryPointDevice {
+  device_id: string;
+  name: string;
+  location: string;
+  client_name: string;
+  provider: string;
+  lat: number;
+  lng: number;
+  region: string;
+  hardware_model: string;
+  box_type: "putih" | "hitam";
+  box_label: string;
+  status: "ONLINE" | "OFFLINE";
+  has_offline_history: boolean;
+  uptime_str: string;
+  uptime_seconds: number;
+  incident_count: number;
+  cellular_incidents: number;
+  nvr_incidents: number;
+  modem_incidents: number;
+  last_incident_wib: string;
+  offline_reason: string;
+  offline_reason_desc: string;
+  offline_category: string;
+  evidence: {
+    badge: string;
+    badge_color: string;
+    metrics: string;
+    snippet: string;
+    last_seen_wib: string;
+    evidence_ts: string | null;
+  };
+  last_log_before: string;
+  last_log_wib: string;
+  first_log_after: string;
+  first_log_wib: string;
+  temp_c: string;
+  csq: number | string;
+  nvr_status: string;
+}
+
+export interface IObservatoryPointDetail {
+  bucket_utc: string;
+  bucket_wib: string;
+  granularity: "hour" | "day";
+  total_devices: number;
+  online_count: number;
+  offline_count: number;
+  devices: IObservatoryPointDevice[];
+}
+
+export interface IObservatoryDeviceIncidents {
+  device_id: string;
+  name: string;
+  location: string;
+  hardware_model: string;
+  box_type: string;
+  total_incidents: number;
+  cellular_count: number;
+  dvr_count: number;
+  modem_count: number;
+  incidents: {
+    id: string;
+    metric: string;
+    metric_label: string;
+    description: string;
+    start_time_wib: string;
+    end_time_wib: string;
+    duration: string;
+    status: string;
+  }[];
+}
+
+export interface IObservatoryDeviceLogs {
+  device_name: string;
+  location: string;
+  hardware_model: string;
+  box_type: string;
+  trails: {
+    recorded_at_wib: string;
+    system_logs: string[];
+    active_alerts: { category?: string; severity?: string; message?: string; timestamp_wib?: string }[];
+    power: Record<string, any>;
+    cpu: Record<string, any>;
+    nvr: Record<string, any>;
+  }[];
+}
+
+export interface IObservatorySlaResponse {
+  overall: {
+    start_date: string;
+    end_date: string;
+    period_days: number;
+    period_hours: number;
+    total_devices: number;
+    affected_devices: number;
+    total_device_hours: number;
+    total_uptime_hours: number;
+    total_downtime_hours: number;
+    sla_pct: number;
+    failure_rate_pct: number;
+    total_incidents: number;
+    mtbf_hours: number;
+    mttr_hours: number;
+  };
+  providers: {
+    provider: string;
+    device_count: number;
+    downtime_hours: number;
+    incidents: number;
+    share_pct: number;
+  }[];
+  root_causes: {
+    category: string;
+    label: string;
+    count: number;
+    downtime_hours: number;
+    share_pct: number;
+  }[];
+  clients_breakdown: {
+    client_name: string;
+    device_count: number;
+    affected_devices: number;
+    sla_pct: number;
+    failure_rate_pct: number;
+    downtime_hours: number;
+    incidents: number;
+  }[];
+  devices: {
+    device_id: string;
+    name: string;
+    location: string;
+    client_name: string;
+    box_type: "putih" | "hitam";
+    provider: string;
+    status: "ONLINE" | "OFFLINE";
+    sla_pct: number;
+    failure_rate_pct: number;
+    uptime_hours: number;
+    downtime_hours: number;
+    incident_count: number;
+    mtbf_hours: number;
+    mttr_hours: number;
+    primary_cause: string;
+    cause_category: string;
+  }[];
+}
+
+async function fetchAuthJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(url, { ...init, headers: { ...headers, ...(init?.headers as Record<string, string>) }, cache: "no-store" });
+  if (!res.ok) await handleFetchError(res);
+  const json = await res.json();
+  return (json?.data ?? json) as T;
+}
+
+export const useObservatoryOverview = (client = "all") =>
+  useQuery({
+    queryKey: ["observatoryOverview", client],
+    queryFn: () => fetchAuthJson<IObservatoryOverview>(`${API_BASE_URL}/monitoring/analytics/overview?client=${encodeURIComponent(client)}`),
+    refetchInterval: 60000,
+    staleTime: 30000,
+  });
+
+export const useObservatoryTrend = (granularity: "hour" | "day", days: number, client = "all") =>
+  useQuery({
+    queryKey: ["observatoryTrend", granularity, days, client],
+    queryFn: () =>
+      fetchAuthJson<IObservatoryTrendResponse>(
+        `${API_BASE_URL}/monitoring/analytics/trend?granularity=${granularity}&days=${days}&client=${encodeURIComponent(client)}`
+      ),
+    staleTime: 30000,
+  });
+
+export const useObservatoryIncidentTrend = (granularity: "hour" | "day", days: number, client = "all") =>
+  useQuery({
+    queryKey: ["observatoryIncidentTrend", granularity, days, client],
+    queryFn: () =>
+      fetchAuthJson<IObservatoryIncidentTrendResponse>(
+        `${API_BASE_URL}/monitoring/analytics/incident-trend?granularity=${granularity}&days=${days}&client=${encodeURIComponent(client)}`
+      ),
+    staleTime: 30000,
+  });
+
+export const useObservatoryPointDetail = (bucketUtc: string | null, granularity: "hour" | "day", client = "all") =>
+  useQuery({
+    queryKey: ["observatoryPointDetail", bucketUtc, granularity, client],
+    queryFn: () =>
+      fetchAuthJson<IObservatoryPointDetail>(
+        `${API_BASE_URL}/monitoring/analytics/point-detail?bucket_utc=${encodeURIComponent(bucketUtc || "")}&granularity=${granularity}&client=${encodeURIComponent(client)}`
+      ),
+    enabled: Boolean(bucketUtc),
+    staleTime: 30000,
+  });
+
+export const useObservatoryDeviceIncidents = (deviceId: string | null) =>
+  useQuery({
+    queryKey: ["observatoryDeviceIncidents", deviceId],
+    queryFn: () =>
+      fetchAuthJson<IObservatoryDeviceIncidents>(
+        `${API_BASE_URL}/monitoring/analytics/device-incidents?device_id=${encodeURIComponent(deviceId || "")}`
+      ),
+    enabled: Boolean(deviceId),
+    staleTime: 30000,
+  });
+
+export const useObservatoryDeviceLogs = (deviceId: string | null, bucketUtc?: string | null) =>
+  useQuery({
+    queryKey: ["observatoryDeviceLogs", deviceId, bucketUtc],
+    queryFn: () => {
+      const qs = new URLSearchParams({ device_id: deviceId || "" });
+      if (bucketUtc) qs.set("bucket_utc", bucketUtc);
+      return fetchAuthJson<IObservatoryDeviceLogs>(`${API_BASE_URL}/monitoring/analytics/device-logs?${qs.toString()}`);
+    },
+    enabled: Boolean(deviceId),
+    staleTime: 30000,
+  });
+
+export const useObservatorySla = (startDate: string, endDate: string, client = "all") =>
+  useQuery({
+    queryKey: ["observatorySla", startDate, endDate, client],
+    queryFn: () => {
+      const qs = new URLSearchParams({ client });
+      if (startDate) qs.set("start_date", startDate);
+      if (endDate) qs.set("end_date", endDate);
+      return fetchAuthJson<IObservatorySlaResponse>(`${API_BASE_URL}/monitoring/analytics/sla?${qs.toString()}`);
+    },
+    staleTime: 30000,
+  });
+
+export const triggerObservatorySync = async () =>
+  fetchAuthJson<IObservatoryOverview>(`${API_BASE_URL}/monitoring/analytics/sync`, { method: "POST" });

@@ -646,6 +646,10 @@ export interface IConfigDevice {
   lat?: number | null;
   long?: number | null;
   hardware_model?: string | null;
+  vpn_ip?: string | null;
+  ssh_port?: number | null;
+  host_reachable?: boolean | null;
+  last_host_seen_at?: string | null;
   operational_start?: string | null;
   operational_end?: string | null;
   is_active: boolean;
@@ -672,6 +676,8 @@ export const fetchConfigDevices = async (params?: {
   search?: string;
   client_id?: string;
   is_active?: boolean | string;
+  sort_by?: string | null;
+  sort_order?: "asc" | "desc" | null;
   page?: number;
   page_size?: number;
 }): Promise<IDeviceListResponse> => {
@@ -681,6 +687,8 @@ export const fetchConfigDevices = async (params?: {
   if (params?.is_active !== undefined && params?.is_active !== "all") {
     query.append("is_active", String(params.is_active));
   }
+  if (params?.sort_by) query.append("sort_by", params.sort_by);
+  if (params?.sort_order) query.append("sort_order", params.sort_order);
   if (params?.page) query.append("page", String(params.page));
   if (params?.page_size) query.append("page_size", String(params.page_size));
 
@@ -703,6 +711,8 @@ export const useConfigDevices = (params?: {
   search?: string;
   client_id?: string;
   is_active?: boolean | string;
+  sort_by?: string | null;
+  sort_order?: "asc" | "desc" | null;
   page?: number;
   page_size?: number;
 }) => {
@@ -734,6 +744,8 @@ export const useUpdateConfigDevice = () => {
         lat?: number | null;
         long?: number | null;
         hardware_model?: string;
+        vpn_ip?: string | null;
+        ssh_port?: number;
         operational_start?: string | null;
         operational_end?: string | null;
         is_active?: boolean;
@@ -815,5 +827,65 @@ export const exportDevicesRawMqtt = async (
   window.URL.revokeObjectURL(blobUrl);
 
   return { filename };
+};
+
+export interface IHostProbeResult {
+  device_id: string;
+  device_name: string;
+  vpn_ip: string | null;
+  ssh_port: number;
+  probed: boolean;
+  reachable: boolean | null;
+  latency_ms?: number;
+  ssh_banner?: string | null;
+  error?: string | null;
+  mqtt_active?: boolean;
+  layer_status?: "ONLINE" | "AGENT_DOWN" | "OFFLINE";
+  last_host_seen_at?: string | null;
+  message?: string;
+}
+
+export interface ILazyProbeCycleSummary {
+  configured: number;
+  skipped_mqtt_online: number;
+  probed: number;
+  agent_down: number;
+  hard_offline: number;
+}
+
+export const useProbeDevice = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (deviceId: string): Promise<IHostProbeResult> => {
+      const res = await fetch(`${API_BASE_URL}/devices/${encodeURIComponent(deviceId)}/probe`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) await handleFetchError(res);
+      const json = await res.json();
+      return (json?.data ?? json) as IHostProbeResult;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+    },
+  });
+};
+
+export const useTriggerLazyProbeCycle = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<ILazyProbeCycleSummary> => {
+      const res = await fetch(`${API_BASE_URL}/devices/probe-lazy-cycle`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+      });
+      if (!res.ok) await handleFetchError(res);
+      const json = await res.json();
+      return (json?.data ?? json) as ILazyProbeCycleSummary;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+    },
+  });
 };
 

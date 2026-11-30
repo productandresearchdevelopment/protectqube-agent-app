@@ -1,645 +1,1026 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import dynamic from "next/dynamic";
 import { AppLayout } from "@/components/layout/AppLayout";
 import {
-  useIncidentAnalytics,
-  IIncidentAnalyticsParams,
-  IMonthlyTrendPoint,
-  IRootCauseItem,
-  IOfflineDeviceItem,
-  IIncidentDetailItem,
+  useObservatoryOverview,
+  useObservatoryTrend,
+  useObservatoryIncidentTrend,
+  useObservatoryPointDetail,
+  triggerObservatorySync,
+  IObservatoryPointDevice,
 } from "@/store/api/monitoring";
+import { DeviceInspectModal } from "@/components/analytics/DeviceInspectModal";
+import { SlaAnalyticsTab } from "@/components/analytics/SlaAnalyticsTab";
+import { getAIOpsBadgeClass } from "@/utils/aiopsBadge";
 import {
-  BarChart3,
-  TrendingUp,
-  AlertTriangle,
-  Radio,
-  Video,
   Cpu,
+  CheckCircle2,
+  WifiOff,
+  AlertTriangle,
   RefreshCw,
   Search,
-  Calendar,
   Building2,
-  CheckCircle2,
-  XCircle,
+  Scale,
+  TrendingUp,
+  BarChart3,
+  Eye,
   Clock,
-  Layers,
-  ChevronRight,
-  PieChart as PieIcon,
-  HelpCircle,
+  ArrowUpDown,
 } from "lucide-react";
 import {
   ResponsiveContainer,
+  LineChart,
+  Line,
   BarChart,
   Bar,
   XAxis,
   YAxis,
   Tooltip,
   CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
   Legend,
 } from "recharts";
+import { toast } from "sonner";
 
-const CAUSE_COLORS: Record<string, string> = {
-  cellular: "#f59e0b", // Amber
-  cpu_dvr: "#ef4444",   // Red
-  cpu_modem: "#8b5cf6", // Purple
-  power: "#ec4899",     // Pink
-  system: "#06b6d4",    // Cyan
-  other: "#64748b",     // Slate
-};
+const FleetGeoMap = dynamic(
+  () => import("@/components/analytics/FleetGeoMap").then((m) => m.FleetGeoMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 h-[420px] flex items-center justify-center text-xs text-slate-400">
+        Memuat Peta Geografis Leaflet...
+      </div>
+    ),
+  }
+);
 
 export default function AnalyticsPage() {
-  const [selectedMonth, setSelectedMonth] = useState<string>("2026-11");
-  const [selectedDate, setSelectedDate] = useState<string>("2026-11-20");
-  const [clientFilter, setClientFilter] = useState<string>("All Clients");
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<"overview" | "offline" | "incidents">("overview");
-  const [causeViewMode, setCauseViewMode] = useState<"day" | "month">("day");
+  const [mainTab, setMainTab] = useState<"aiops" | "sla">("aiops");
+  const [selectedClient, setSelectedClient] = useState<string>("all");
 
-  const queryParams: IIncidentAnalyticsParams = useMemo(() => ({
-    month: selectedMonth,
-    date: selectedDate,
-    client: clientFilter,
-    search: searchQuery.trim() || undefined,
-    limit: 50,
-  }), [selectedMonth, selectedDate, clientFilter, searchQuery]);
+  // Observatory Trend Controls
+  const [granularity, setGranularity] = useState<"hour" | "day">("hour");
+  const [days, setDays] = useState<number>(7);
+  const [selectedBucketUtc, setSelectedBucketUtc] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [focusMode, setFocusMode] = useState<"offline" | "online" | "all">("offline");
+  const [visibleLayers, setVisibleLayers] = useState<Record<string, boolean>>({
+    total_offline: true,
+    putih_offline: true,
+    hitam_offline: true,
+    watchdog_relay: true,
+    modem_usb: true,
+    power_battery: true,
+    signal_loss: true,
+    thermal: true,
+    sim_error: true,
+    total_online: false,
+  });
 
-  const { data, isLoading, isFetching, refetch } = useIncidentAnalytics(queryParams);
-
-  const summary = data?.summary;
-  const monthlyTrend = data?.monthly_trend || [];
-  const dailyCauses = data?.daily_causes || [];
-  const monthlyCauses = data?.monthly_causes || [];
-  const offlineDevices = data?.offline_devices || [];
-  const incidentItems = data?.incidents?.items || [];
-  const availableMonths = data?.available_months || ["2026-11"];
-
-  // Filtered offline devices based on client & search
-  const filteredOfflineDevices = useMemo(() => {
-    return offlineDevices.filter((dev) => {
-      const matchSearch =
-        !searchQuery ||
-        dev.gateway_id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        dev.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        dev.primary_cause.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchClient =
-        clientFilter === "All Clients" ||
-        dev.client_name.toLowerCase() === clientFilter.toLowerCase();
-      return matchSearch && matchClient;
-    });
-  }, [offlineDevices, searchQuery, clientFilter]);
-
-  // Active causes to display (toggleable day vs month)
-  const activeCauses = causeViewMode === "day" ? dailyCauses : monthlyCauses;
-
-  // Custom Tooltip for Monthly Trend
-  const TrendTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      const total = payload.reduce((acc: number, curr: any) => acc + (curr.value || 0), 0);
-      return (
-        <div className="bg-slate-900/95 text-white p-3 rounded-xl border border-slate-700 shadow-xl text-xs space-y-1.5 z-50">
-          <div className="font-bold border-b border-slate-700/80 pb-1 flex items-center justify-between gap-4">
-            <span>Tanggal: {label}</span>
-            <span className="text-amber-400 font-mono font-bold">{total.toLocaleString()} insiden</span>
-          </div>
-          {payload.map((entry: any, idx: number) => (
-            <div key={idx} className="flex items-center justify-between gap-3 text-[11px]">
-              <span className="flex items-center gap-1.5">
-                <span className="size-2 rounded-full" style={{ backgroundColor: entry.color }} />
-                <span className="text-slate-300 capitalize">{entry.name.replace("_", " ")}:</span>
-              </span>
-              <span className="font-mono font-semibold">{entry.value}</span>
-            </div>
-          ))}
-          <div className="text-[10px] text-slate-400 pt-1 italic border-t border-slate-800">
-            Klik batang untuk melihat detail tanggal ini
-          </div>
-        </div>
-      );
+  const applyFocusMode = (mode: "offline" | "online" | "all") => {
+    setFocusMode(mode);
+    if (mode === "offline") {
+      setVisibleLayers({
+        total_offline: true,
+        putih_offline: true,
+        hitam_offline: true,
+        watchdog_relay: true,
+        modem_usb: true,
+        power_battery: true,
+        signal_loss: true,
+        thermal: true,
+        sim_error: true,
+        total_online: false,
+      });
+    } else if (mode === "online") {
+      setVisibleLayers({
+        total_offline: false,
+        putih_offline: false,
+        hitam_offline: false,
+        watchdog_relay: false,
+        modem_usb: false,
+        power_battery: false,
+        signal_loss: false,
+        thermal: false,
+        sim_error: false,
+        total_online: true,
+      });
+    } else {
+      setVisibleLayers({
+        total_offline: true,
+        putih_offline: true,
+        hitam_offline: true,
+        watchdog_relay: true,
+        modem_usb: true,
+        power_battery: true,
+        signal_loss: true,
+        thermal: true,
+        sim_error: true,
+        total_online: true,
+      });
     }
-    return null;
   };
 
+  const toggleLayer = (key: string) => {
+    setVisibleLayers((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  // Point Detail Table Filters
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "OFFLINE" | "ONLINE">("all");
+  const [boxFilter, setBoxFilter] = useState<"all" | "putih" | "hitam">("all");
+  const [providerFilter, setProviderFilter] = useState<string>("all");
+  const [causeFilter, setCauseFilter] = useState<string>("all");
+  const [sortBy, setSortBy] = useState<"status" | "incident_count" | "name">("status");
+  const [sortAsc, setSortAsc] = useState(true);
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
+
+  // Device Inspect Modal
+  const [inspectDevice, setInspectDevice] = useState<IObservatoryPointDevice | null>(null);
+
+  const { data: overview, refetch: refetchOverview } = useObservatoryOverview(selectedClient);
+  const { data: trendData, isLoading: loadingTrend, refetch: refetchTrend } = useObservatoryTrend(
+    granularity,
+    days,
+    selectedClient
+  );
+  const { data: incTrendData, isLoading: loadingIncTrend, refetch: refetchIncTrend } = useObservatoryIncidentTrend(
+    granularity,
+    days,
+    selectedClient
+  );
+
+  const trendPoints = trendData?.points || [];
+  const incPoints = incTrendData?.points || [];
+
+  // Default to latest bucket point once trend loads
+  useEffect(() => {
+    if (trendPoints.length > 0) {
+      const exists = trendPoints.some((p) => p.bucket_utc === selectedBucketUtc);
+      if (!exists) {
+        setSelectedBucketUtc(trendPoints[trendPoints.length - 1].bucket_utc);
+      }
+    }
+  }, [trendPoints, selectedBucketUtc]);
+
+  const { data: pointDetail, isLoading: loadingPoint, refetch: refetchPoint } = useObservatoryPointDetail(
+    selectedBucketUtc,
+    granularity,
+    selectedClient
+  );
+
+  const handleManualSync = async () => {
+    if (isSyncing) return;
+    try {
+      setIsSyncing(true);
+      await triggerObservatorySync();
+      await Promise.all([refetchOverview(), refetchTrend(), refetchIncTrend(), refetchPoint()]);
+      toast.success("Data Analytics berhasil diperbarui");
+    } catch {
+      toast.error("Gagal memperbarui data Analytics");
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Filtered & sorted devices for Point Detail table
+  const filteredDevices = useMemo(() => {
+    const list = pointDetail?.devices || [];
+    const q = search.trim().toLowerCase();
+    return list
+      .filter((d) => {
+        if (statusFilter !== "all" && d.status !== statusFilter) return false;
+        if (boxFilter !== "all" && d.box_type !== boxFilter) return false;
+        if (providerFilter !== "all" && d.provider.toLowerCase() !== providerFilter.toLowerCase()) return false;
+        if (causeFilter !== "all" && d.offline_category !== causeFilter) return false;
+        if (!q) return true;
+        return (
+          d.name.toLowerCase().includes(q) ||
+          d.location.toLowerCase().includes(q) ||
+          d.offline_reason.toLowerCase().includes(q) ||
+          d.client_name.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        if (sortBy === "incident_count") {
+          return sortAsc ? a.incident_count - b.incident_count : b.incident_count - a.incident_count;
+        }
+        if (sortBy === "name") {
+          return sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+        }
+        const sa = a.status === "OFFLINE" ? 0 : 1;
+        const sb = b.status === "OFFLINE" ? 0 : 1;
+        if (sa !== sb) return sortAsc ? sa - sb : sb - sa;
+        return b.incident_count - a.incident_count;
+      });
+  }, [pointDetail?.devices, search, statusFilter, boxFilter, providerFilter, causeFilter, sortBy, sortAsc]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredDevices.length / pageSize));
+  const pagedDevices = filteredDevices.slice((page - 1) * pageSize, page * pageSize);
+
+  const toggleSort = (col: typeof sortBy) => {
+    if (sortBy === col) setSortAsc((p) => !p);
+    else {
+      setSortBy(col);
+      setSortAsc(col !== "incident_count");
+    }
+    setPage(1);
+  };
+
+  const chartTrendSeries = useMemo(
+    () =>
+      trendPoints.map((p) => ({
+        bucket_utc: p.bucket_utc,
+        bucket_wib: p.bucket_wib,
+        total_online: p.total_online,
+        total_offline: p.total_offline,
+        putih_online: p.putih_online,
+        putih_offline: p.putih_offline,
+        hitam_online: p.hitam_online,
+        hitam_offline: p.hitam_offline,
+        watchdog_relay: p.reasons?.watchdog_relay?.total ?? 0,
+        modem_usb: p.reasons?.modem_usb?.total ?? 0,
+        power_battery: p.reasons?.power_battery?.total ?? 0,
+        signal_loss: p.reasons?.signal_loss?.total ?? 0,
+        thermal: p.reasons?.thermal?.total ?? 0,
+        sim_error: p.reasons?.sim_error?.total ?? 0,
+        silent_cut: p.reasons?.silent_cut?.total ?? 0,
+        _raw: p,
+      })),
+    [trendPoints]
+  );
+
+  const chartIncidentSeries = useMemo(
+    () =>
+      incPoints.map((p) => ({
+        bucket_utc: p.bucket_utc,
+        bucket_wib: p.bucket_wib,
+        cellular: p.cellular.total,
+        cpu_dvr: p.cpu_dvr.total,
+        cpu_modem: p.cpu_modem.total,
+        total_offline: p.total_offline,
+      })),
+    [incPoints]
+  );
+
+  const clients = overview?.clients || [];
+
   return (
-    <AppLayout>
-      <div className="space-y-6 pb-12 max-w-7xl mx-auto">
-        {/* Header Section */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 p-5 rounded-2xl shadow-xs">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="size-9 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-                <BarChart3 className="size-5" />
-              </div>
-              <div>
-                <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-                  Incident & Outage Analytics
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60">
-                    Insights
-                  </span>
-                </h1>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Analisis tren insiden bulanan, penyebab downtime harian terbanyak, dan perangkat yang mengalami gangguan
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Action Filters Bar */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Month Selector */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-xs">
-              <Calendar className="size-3.5 text-slate-400" />
-              <select
-                value={selectedMonth}
-                onChange={(e) => {
-                  setSelectedMonth(e.target.value);
-                  setSelectedDate(`${e.target.value}-01`);
-                }}
-                className="bg-transparent border-none text-slate-800 dark:text-slate-200 text-xs font-semibold focus:outline-hidden cursor-pointer"
-              >
-                {availableMonths.map((m) => (
-                  <option key={m} value={m} className="dark:bg-slate-900 text-slate-900 dark:text-white">
-                    Bulan: {m}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Client Filter */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 text-xs">
-              <Building2 className="size-3.5 text-slate-400" />
-              <select
-                value={clientFilter}
-                onChange={(e) => setClientFilter(e.target.value)}
-                className="bg-transparent border-none text-slate-800 dark:text-slate-200 text-xs font-semibold focus:outline-hidden cursor-pointer"
-              >
-                <option value="All Clients" className="dark:bg-slate-900">All Clients</option>
-                <option value="DANAMON" className="dark:bg-slate-900">DANAMON</option>
-              </select>
-            </div>
-
-            {/* Refresh Button */}
+    <AppLayout
+      title="Analytics"
+      headerRight={
+        <div className="flex items-center gap-2">
+          {/* Tab Switcher: Fleet Analytics | SLA & Failure Rate */}
+          <div className="inline-flex items-center gap-1 bg-slate-200/80 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700/80">
             <button
-              onClick={() => refetch()}
-              disabled={isLoading || isFetching}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0073ea] hover:bg-[#005bb5] text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
-              title="Perbarui data analytics"
+              type="button"
+              onClick={() => setMainTab("aiops")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                mainTab === "aiops"
+                  ? "bg-[#0073ea] text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              }`}
             >
-              <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-              <span>Refresh</span>
+              <Cpu className="size-3.5" />
+              <span>Fleet Insights ({overview?.total_devices ?? 0})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMainTab("sla")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                mainTab === "sla"
+                  ? "bg-[#0073ea] text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+              }`}
+            >
+              <Scale className="size-3.5" />
+              <span>SLA &amp; Failure Rate</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#0073ea] hover:bg-blue-600 text-white transition-all shadow-xs cursor-pointer disabled:opacity-60"
+            title={overview?.last_sync_wib ? `Last sync: ${overview.last_sync_wib}` : "Refresh Analytics"}
+          >
+            <RefreshCw className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
         </div>
-
-        {/* Top Metric KPI Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Total Incidents Month */}
-          <div className="bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Total Insiden (Bulan {selectedMonth})
-              </p>
-              <h3 className="text-2xl font-black text-slate-900 dark:text-white mt-1">
-                {summary?.total_incidents_month?.toLocaleString() || 0}
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                <TrendingUp className="size-3 text-blue-500" />
-                <span>Akumulasi sebulan penuh</span>
-              </p>
-            </div>
-            <div className="size-11 rounded-2xl bg-blue-500/10 text-[#0073ea] flex items-center justify-center font-bold">
-              <Layers className="size-5" />
-            </div>
-          </div>
-
-          {/* Card 2: Total Incidents Selected Day */}
-          <div className="bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Insiden Tanggal ({selectedDate})
-              </p>
-              <h3 className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">
-                {summary?.total_incidents_today?.toLocaleString() || 0}
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                <Clock className="size-3 text-amber-500" />
-                <span>Frekuensi kejadian harian</span>
-              </p>
-            </div>
-            <div className="size-11 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
-              <AlertTriangle className="size-5" />
-            </div>
-          </div>
-
-          {/* Card 3: Top Root Cause Today */}
-          <div className="bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-            <div className="min-w-0 pr-2">
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Penyebab Terbanyak Hari Ini
-              </p>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-1 truncate" title={summary?.top_cause_today}>
-                {summary?.top_cause_today || "Tidak Ada"}
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                <span className="font-mono font-bold text-purple-500">{summary?.top_cause_today_count || 0}</span>
-                <span>kali kejadian ({selectedDate})</span>
-              </p>
-            </div>
-            <div className="size-11 rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold shrink-0">
-              <PieIcon className="size-5" />
-            </div>
-          </div>
-
-          {/* Card 4: Active Outages / Impacted Devices */}
-          <div className="bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-4 shadow-xs flex items-center justify-between">
-            <div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                Perangkat Offline / Outage
-              </p>
-              <h3 className="text-2xl font-black text-rose-600 dark:text-rose-400 mt-1">
-                {summary?.active_outages || 0}
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-                <XCircle className="size-3 text-rose-500" />
-                <span>Memerlukan perhatian teknis</span>
-              </p>
-            </div>
-            <div className="size-11 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center font-bold">
-              <Radio className="size-5" />
-            </div>
-          </div>
-        </div>
-
-        {/* Charts Section: Monthly Trend & Daily Cause Breakdown */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Main Monthly Incident Trend Chart (2 columns) */}
-          <div className="lg:col-span-2 bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/70 pb-3 mb-4">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <TrendingUp className="size-4 text-[#0073ea]" />
-                    Grafik Tren Insiden Harian ({selectedMonth})
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Frekuensi insiden per hari berdasarkan kategori. Klik batang pada grafik untuk memilih tanggal.
-                  </p>
+      }
+    >
+      <div className="space-y-5 pb-10">
+        {mainTab === "sla" ? (
+          <SlaAnalyticsTab
+            selectedClient={selectedClient}
+            clients={clients}
+            onClientChange={setSelectedClient}
+          />
+        ) : (
+          <>
+            {/* 4 Overview Stat Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {/* Total Smartbox */}
+              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Total Smartbox
+                  </span>
+                  <div className="p-2 rounded-xl bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff]">
+                    <Cpu className="size-4" />
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-[#0073ea] font-medium border border-blue-200/60 dark:border-blue-800/60">
-                    Aktif: <strong className="font-mono">{selectedDate}</strong>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-3xl font-black text-slate-900 dark:text-white font-mono">
+                    {overview?.total_devices ?? 0}
+                  </span>
+                  <span className="text-xs text-slate-400">Device Terdaftar</span>
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>
+                    Putih: <strong className="text-slate-800 dark:text-slate-200">{overview?.smartbox_putih_total ?? 0}</strong>
+                  </span>
+                  <span>
+                    Hitam: <strong className="text-slate-800 dark:text-slate-200">{overview?.smartbox_hitam_total ?? 0}</strong>
                   </span>
                 </div>
               </div>
 
-              {/* Chart Canvas */}
-              <div className="w-full h-72">
-                {monthlyTrend.length === 0 ? (
-                  <div className="h-full flex items-center justify-center text-slate-400 text-xs">
-                    Tidak ada data tren insiden untuk bulan {selectedMonth}
+              {/* Online Sehat Terkini */}
+              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
+                    Online Sehat Terkini
+                  </span>
+                  <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-500">
+                    <CheckCircle2 className="size-4" />
+                  </div>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                    {overview?.online_total ?? 0}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {overview && overview.total_devices > 0
+                      ? `${((overview.online_total / overview.total_devices) * 100).toFixed(1)}%`
+                      : "0%"}
+                  </span>
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>
+                    Putih: <strong className="text-emerald-600 dark:text-emerald-400">{overview?.online_putih ?? 0}</strong>
+                  </span>
+                  <span>
+                    Hitam: <strong className="text-emerald-600 dark:text-emerald-400">{overview?.online_hitam ?? 0}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Offline Terkini */}
+              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    Offline Terkini
+                  </span>
+                  <div className="p-2 rounded-xl bg-rose-500/10 text-rose-500">
+                    <WifiOff className="size-4" />
+                  </div>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-3xl font-black text-rose-600 dark:text-rose-400 font-mono">
+                    {overview?.offline_total ?? 0}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {overview && overview.total_devices > 0
+                      ? `${((overview.offline_total / overview.total_devices) * 100).toFixed(1)}%`
+                      : "0%"}
+                  </span>
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                  <span>
+                    Putih: <strong className="text-rose-600 dark:text-rose-400">{overview?.offline_putih ?? 0}</strong>
+                  </span>
+                  <span>
+                    Hitam: <strong className="text-rose-600 dark:text-rose-400">{overview?.offline_hitam ?? 0}</strong>
+                  </span>
+                </div>
+              </div>
+
+              {/* Total Incident Alerts */}
+              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                    Total Riwayat Insiden
+                  </span>
+                  <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
+                    <AlertTriangle className="size-4" />
+                  </div>
+                </div>
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="text-3xl font-black text-slate-900 dark:text-white font-mono">
+                    {(overview?.total_incidents ?? 0).toLocaleString()}
+                  </span>
+                  <span className="text-xs text-slate-400">Events</span>
+                </div>
+                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="size-3" /> Sync:
+                  </span>
+                  <span className="font-mono">{overview?.last_sync_wib || "-"}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Trend Toolbar (Rentang Waktu + Resolusi Grafik + Client) */}
+            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Rentang Waktu:
+                </span>
+                <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+                  {[
+                    { d: 1, l: "24 Jam" },
+                    { d: 3, l: "3 Hari" },
+                    { d: 7, l: "7 Hari" },
+                    { d: 14, l: "14 Hari" },
+                    { d: 30, l: "30 Hari" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.d}
+                      type="button"
+                      onClick={() => setDays(opt.d)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        days === opt.d
+                          ? "bg-[#0073ea] text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      {opt.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    Resolusi Grafik:
+                  </span>
+                  <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setGranularity("hour")}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        granularity === "hour"
+                          ? "bg-[#0073ea] text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      Per Jam (Hourly)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGranularity("day")}
+                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        granularity === "day"
+                          ? "bg-[#0073ea] text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      Per Hari (Daily)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs">
+                  <Building2 className="size-3.5 text-slate-400" />
+                  <select
+                    value={selectedClient}
+                    onChange={(e) => {
+                      setSelectedClient(e.target.value);
+                      setPage(1);
+                    }}
+                    className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
+                  >
+                    <option value="all" className="bg-white dark:bg-slate-900">Semua Client</option>
+                    {clients.map((c) => (
+                      <option key={c} value={c} className="bg-white dark:bg-slate-900">
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Grafik 1: Tren Populasi Smartbox (Full Width + Focus Modes + Layer Checkboxes + Detailed Tooltip) */}
+            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                    <TrendingUp className="size-4 text-emerald-500" />
+                    <span>Grafik 1: Tren Populasi Smartbox (Online vs Offline)</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Klik pada titik waktu di grafik untuk mengunci peta &amp; menganalisis daftar perangkat pada jam/hari tersebut.
+                  </p>
+                </div>
+
+                {/* Focus Mode Switcher */}
+                <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => applyFocusMode("offline")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      focusMode === "offline"
+                        ? "bg-rose-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    Fokus Tren Offline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFocusMode("online")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      focusMode === "online"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    Fokus Tren Online
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFocusMode("all")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      focusMode === "all"
+                        ? "bg-[#0073ea] text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    Semua Garis
+                  </button>
+                </div>
+              </div>
+
+              {/* Layer Checkboxes */}
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400 font-semibold mr-1">Layer:</span>
+                {[
+                  { key: "total_offline", label: "Total Offline", color: "text-rose-500 border-rose-500/30 bg-rose-500/10" },
+                  { key: "putih_offline", label: "Putih Off", color: "text-pink-500 border-pink-500/30 bg-pink-500/10" },
+                  { key: "hitam_offline", label: "Hitam Off", color: "text-amber-500 border-amber-500/30 bg-amber-500/10" },
+                  { key: "watchdog_relay", label: "Modem RF Surge", color: "text-orange-500 border-orange-500/30 bg-orange-500/10" },
+                  { key: "modem_usb", label: "Modem USB", color: "text-purple-500 border-purple-500/30 bg-purple-500/10" },
+                  { key: "power_battery", label: "Mati Lampu / Baterai", color: "text-yellow-500 border-yellow-500/30 bg-yellow-500/10" },
+                  { key: "signal_loss", label: "Sinyal Drop", color: "text-sky-500 border-sky-500/30 bg-sky-500/10" },
+                  { key: "thermal", label: "Suhu Panas", color: "text-red-400 border-red-400/30 bg-red-400/10" },
+                  { key: "sim_error", label: "Kartu SIM", color: "text-cyan-500 border-cyan-500/30 bg-cyan-500/10" },
+                  { key: "total_online", label: "Total Online", color: "text-emerald-500 border-emerald-500/30 bg-emerald-500/10" },
+                ].map((layer) => (
+                  <label
+                    key={layer.key}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold cursor-pointer select-none transition ${
+                      visibleLayers[layer.key]
+                        ? layer.color
+                        : "text-slate-400 border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 opacity-60"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(visibleLayers[layer.key])}
+                      onChange={() => toggleLayer(layer.key)}
+                      className="accent-[#0073ea] size-3 cursor-pointer"
+                    />
+                    <span>{layer.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              {/* Line Chart */}
+              <div className="h-[340px] w-full">
+                {loadingTrend ? (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    Memuat grafik tren populasi...
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={chartTrendSeries}
+                      onClick={(state: any) => {
+                        const pt = state?.activePayload?.[0]?.payload;
+                        if (pt?.bucket_utc) {
+                          setSelectedBucketUtc(pt.bucket_utc);
+                          setPage(1);
+                        }
+                      }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
+                      <XAxis
+                        dataKey="bucket_wib"
+                        tick={{ fontSize: 10, fill: "#94a3b8" }}
+                        tickFormatter={(v) => String(v).replace(" WIB", "")}
+                        minTickGap={28}
+                      />
+                      <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} width={36} />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload || !payload.length) return null;
+                          const raw = payload[0]?.payload?._raw;
+                          if (!raw) return null;
+                          const r = raw.reasons || {};
+                          const provEntries = Object.entries(raw.providers || {}).filter(([, v]) => Number(v) > 0);
+                          const causeRows = [
+                            { label: "Modem RF Surge", val: r.watchdog_relay },
+                            { label: "Mati Lampu/Baterai", val: r.power_battery },
+                            { label: "Sinyal/Paket Data", val: r.signal_loss },
+                            { label: "Modem USB", val: r.modem_usb },
+                            { label: "Suhu Panas (>75°)", val: r.thermal },
+                            { label: "Kartu SIM", val: r.sim_error },
+                            { label: "Mati Mendadak", val: r.silent_cut },
+                          ].filter((c) => c.val && c.val.total > 0);
+
+                          return (
+                            <div className="bg-slate-950/95 text-slate-100 border border-slate-700/90 rounded-xl shadow-2xl p-3 text-[11px] max-w-xs space-y-1.5 backdrop-blur-xs">
+                              <div className="font-bold text-sky-400 font-mono border-b border-slate-800 pb-1">
+                                {raw.bucket_wib}
+                              </div>
+                              <div className="space-y-0.5 font-mono">
+                                <div className="text-rose-400 font-bold">
+                                  Total Offline: {raw.total_offline} device ({raw.putih_offline} Putih, {raw.hitam_offline} Hitam)
+                                </div>
+                                {provEntries.length > 0 && (
+                                  <div className="text-slate-300 text-[10px]">
+                                    SIM Offline: {provEntries.map(([k, v]) => `${k}: ${v}`).join(" | ")}
+                                  </div>
+                                )}
+                              </div>
+                              {causeRows.length > 0 && (
+                                <div className="border-t border-slate-800 pt-1.5 space-y-0.5">
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                    Akar Masalah (Spesifik):
+                                  </div>
+                                  {causeRows.map((c) => (
+                                    <div key={c.label} className="flex items-center justify-between gap-3 font-mono text-[10px]">
+                                      <span className="text-slate-300">{c.label}</span>
+                                      <span className="text-amber-300 font-semibold">
+                                        {c.val.total} ({c.val.putih}P, {c.val.hitam}H)
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="border-t border-slate-800 pt-1.5 font-mono text-emerald-400 font-semibold">
+                                Total Online: {raw.total_online} device ({raw.putih_online} Putih, {raw.hitam_online} Hitam)
+                              </div>
+                              <div className="text-[10px] text-amber-400 font-semibold">
+                                Klik titik ini untuk kunci peta &amp; daftar device
+                              </div>
+                            </div>
+                          );
+                        }}
+                      />
+                      {visibleLayers.total_offline && (
+                        <Line type="monotone" dataKey="total_offline" name="Total Offline" stroke="#ef4444" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                      )}
+                      {visibleLayers.putih_offline && (
+                        <Line type="monotone" dataKey="putih_offline" name="Putih Offline" stroke="#f472b6" strokeWidth={1.8} strokeDasharray="4 3" dot={false} />
+                      )}
+                      {visibleLayers.hitam_offline && (
+                        <Line type="monotone" dataKey="hitam_offline" name="Hitam Offline" stroke="#fbbf24" strokeWidth={1.8} strokeDasharray="4 3" dot={false} />
+                      )}
+                      {visibleLayers.watchdog_relay && (
+                        <Line type="monotone" dataKey="watchdog_relay" name="Modem RF Surge" stroke="#f97316" strokeWidth={1.5} dot={false} />
+                      )}
+                      {visibleLayers.modem_usb && (
+                        <Line type="monotone" dataKey="modem_usb" name="Modem USB" stroke="#a855f7" strokeWidth={1.5} dot={false} />
+                      )}
+                      {visibleLayers.power_battery && (
+                        <Line type="monotone" dataKey="power_battery" name="Mati Lampu / Baterai" stroke="#eab308" strokeWidth={1.5} dot={false} />
+                      )}
+                      {visibleLayers.signal_loss && (
+                        <Line type="monotone" dataKey="signal_loss" name="Sinyal Drop" stroke="#38bdf8" strokeWidth={1.5} dot={false} />
+                      )}
+                      {visibleLayers.thermal && (
+                        <Line type="monotone" dataKey="thermal" name="Suhu Panas" stroke="#fb7185" strokeWidth={1.5} dot={false} />
+                      )}
+                      {visibleLayers.sim_error && (
+                        <Line type="monotone" dataKey="sim_error" name="Kartu SIM" stroke="#06b6d4" strokeWidth={1.5} dot={false} />
+                      )}
+                      {visibleLayers.total_online && (
+                        <Line type="monotone" dataKey="total_online" name="Total Online" stroke="#10b981" strokeWidth={2.5} dot={{ r: 2.5 }} />
+                      )}
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </div>
+
+            {/* Grafik 2: Tren Insiden (Full Width) */}
+            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <BarChart3 className="size-4 text-amber-500" />
+                  <span>Grafik 2: Tren Insiden (Cellular, CPU–DVR, CPU–Modem)</span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Distribusi alert gangguan per komponen &amp; waktu ({granularity === "hour" ? "Per Jam" : "Per Hari"})
+                </p>
+              </div>
+              <div className="h-[260px] w-full">
+                {loadingIncTrend ? (
+                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
+                    Memuat grafik insiden...
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
-                      data={monthlyTrend}
-                      margin={{ top: 10, right: 10, left: -20, bottom: 20 }}
-                      onClick={(e) => {
-                        if (e && e.activeLabel) {
-                          setSelectedDate(String(e.activeLabel));
+                      data={chartIncidentSeries}
+                      onClick={(state: any) => {
+                        const pt = state?.activePayload?.[0]?.payload;
+                        if (pt?.bucket_utc) {
+                          setSelectedBucketUtc(pt.bucket_utc);
+                          setPage(1);
                         }
                       }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
                       <XAxis
-                        dataKey="date"
-                        stroke="#94a3b8"
-                        fontSize={10}
-                        tickLine={false}
-                        tickFormatter={(val) => val.split("-").slice(1).join("/")}
+                        dataKey="bucket_wib"
+                        tick={{ fontSize: 10, fill: "#94a3b8" }}
+                        tickFormatter={(v) => String(v).replace(" WIB", "")}
+                        minTickGap={28}
                       />
-                      <YAxis stroke="#94a3b8" fontSize={10} tickLine={false} />
-                      <Tooltip content={<TrendTooltip />} />
-                      <Legend
-                        verticalAlign="top"
-                        align="right"
-                        iconType="circle"
-                        wrapperStyle={{ fontSize: "11px", paddingBottom: "10px" }}
+                      <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} width={36} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          borderColor: "#334155",
+                          borderRadius: "12px",
+                          fontSize: "11px",
+                          color: "#f8fafc",
+                        }}
                       />
-                      <Bar dataKey="cellular" name="Cellular" stackId="a" fill={CAUSE_COLORS.cellular} radius={[0, 0, 0, 0]} cursor="pointer" />
-                      <Bar dataKey="cpu_dvr" name="CPU - DVR" stackId="a" fill={CAUSE_COLORS.cpu_dvr} radius={[0, 0, 0, 0]} cursor="pointer" />
-                      <Bar dataKey="cpu_modem" name="CPU - Modem" stackId="a" fill={CAUSE_COLORS.cpu_modem} radius={[4, 4, 0, 0]} cursor="pointer" />
+                      <Legend wrapperStyle={{ fontSize: "11px" }} />
+                      <Bar dataKey="cellular" name="Cellular" stackId="a" fill="#f59e0b" />
+                      <Bar dataKey="cpu_dvr" name="CPU–DVR" stackId="a" fill="#ef4444" />
+                      <Bar dataKey="cpu_modem" name="CPU–Modem" stackId="a" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
               </div>
             </div>
 
-            {/* Quick date selector chips below chart */}
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/70 flex flex-wrap items-center gap-1.5">
-              <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider mr-1">
-                Pilih Tanggal:
-              </span>
-              {monthlyTrend.slice(-10).map((pt) => (
-                <button
-                  key={pt.date}
-                  onClick={() => setSelectedDate(pt.date)}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-mono transition-colors cursor-pointer ${
-                    selectedDate === pt.date
-                      ? "bg-[#0073ea] text-white font-bold"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-                  }`}
-                >
-                  {pt.date.split("-")[2]} ({pt.total})
-                </button>
-              ))}
-            </div>
-          </div>
+            {/* Interactive Leaflet GIS Map */}
+            <FleetGeoMap
+              devices={pointDetail?.devices || []}
+              bucketLabel={pointDetail?.bucket_wib}
+              isLoading={loadingPoint}
+              onInspectDevice={(dev) => setInspectDevice(dev)}
+            />
 
-          {/* Breakdown of Causes (1 column) */}
-          <div className="bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800/70 pb-3 mb-4">
+            {/* Point Detail & Diagnostics Table */}
+            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <PieIcon className="size-4 text-purple-500" />
-                    Penyebab Gangguan
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {causeViewMode === "day" ? `Kategori insiden tanggal ${selectedDate}` : `Akumulasi bulan ${selectedMonth}`}
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                    <span>Detail Perangkat &amp; Diagnosa Root Cause</span>
+                    {pointDetail?.bucket_wib && (
+                      <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border border-blue-500/20">
+                        {pointDetail.bucket_wib}
+                      </span>
+                    )}
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Online: <strong className="text-emerald-500">{pointDetail?.online_count ?? 0}</strong> &bull; Offline:{" "}
+                    <strong className="text-rose-500">{pointDetail?.offline_count ?? 0}</strong> &bull; Menampilkan{" "}
+                    <strong>{filteredDevices.length}</strong> perangkat
                   </p>
                 </div>
-                <div className="flex items-center bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg text-[10px] font-semibold">
-                  <button
-                    onClick={() => setCauseViewMode("day")}
-                    className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
-                      causeViewMode === "day"
-                        ? "bg-white dark:bg-slate-700 text-[#0073ea] shadow-xs"
-                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                    }`}
+
+                {/* Filters */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      placeholder="Cari Gateway, Lokasi, Cause..."
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        setPage(1);
+                      }}
+                      className="pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 w-52 focus:outline-hidden focus:ring-2 focus:ring-[#0073ea]/30 focus:border-[#0073ea]"
+                    />
+                  </div>
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value as any);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
                   >
-                    Hari Ini
-                  </button>
-                  <button
-                    onClick={() => setCauseViewMode("month")}
-                    className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
-                      causeViewMode === "month"
-                        ? "bg-white dark:bg-slate-700 text-[#0073ea] shadow-xs"
-                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                    }`}
+                    <option value="all" className="bg-white dark:bg-slate-900">Semua Status</option>
+                    <option value="OFFLINE" className="bg-white dark:bg-slate-900">Offline</option>
+                    <option value="ONLINE" className="bg-white dark:bg-slate-900">Online</option>
+                  </select>
+                  <select
+                    value={boxFilter}
+                    onChange={(e) => {
+                      setBoxFilter(e.target.value as any);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
                   >
-                    Sebulan
-                  </button>
+                    <option value="all" className="bg-white dark:bg-slate-900">Semua Box</option>
+                    <option value="putih" className="bg-white dark:bg-slate-900">Smartbox Putih</option>
+                    <option value="hitam" className="bg-white dark:bg-slate-900">Smartbox Hitam</option>
+                  </select>
+                  <select
+                    value={providerFilter}
+                    onChange={(e) => {
+                      setProviderFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                  >
+                    <option value="all" className="bg-white dark:bg-slate-900">Semua Provider</option>
+                    <option value="Telkomsel" className="bg-white dark:bg-slate-900">Telkomsel</option>
+                    <option value="Indosat" className="bg-white dark:bg-slate-900">Indosat</option>
+                    <option value="XL Axiata" className="bg-white dark:bg-slate-900">XL Axiata</option>
+                  </select>
+                  <select
+                    value={causeFilter}
+                    onChange={(e) => {
+                      setCauseFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+                  >
+                    <option value="all" className="bg-white dark:bg-slate-900">Semua Kategori</option>
+                    <option value="agent_down" className="bg-white dark:bg-slate-900">Agent Down (Host Alive)</option>
+                    <option value="watchdog_relay" className="bg-white dark:bg-slate-900">RF Surge / PMIC</option>
+                    <option value="power_battery" className="bg-white dark:bg-slate-900">Power / Undervoltage</option>
+                    <option value="signal_loss" className="bg-white dark:bg-slate-900">Sinyal / Internet</option>
+                    <option value="modem_usb" className="bg-white dark:bg-slate-900">Modem USB</option>
+                    <option value="sim_error" className="bg-white dark:bg-slate-900">SIM Error</option>
+                    <option value="thermal" className="bg-white dark:bg-slate-900">Thermal Overheat</option>
+                    <option value="silent_cut" className="bg-white dark:bg-slate-900">Silent Cut</option>
+                  </select>
                 </div>
               </div>
 
-              {/* Causes Progress Bar List */}
-              <div className="space-y-4">
-                {activeCauses.length === 0 ? (
-                  <p className="text-xs text-slate-400 italic py-6 text-center">
-                    Tidak ada insiden tercatat pada periode ini
-                  </p>
-                ) : (
-                  activeCauses.map((cause) => {
-                    const barColor = cause.color || CAUSE_COLORS[cause.metric] || "#64748b";
-                    return (
-                      <div key={cause.metric} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                            <span className="size-2 rounded-full" style={{ backgroundColor: barColor }} />
-                            <span>{cause.title}</span>
-                          </span>
-                          <span className="font-mono text-[11px] font-bold text-slate-900 dark:text-white">
-                            {cause.count.toLocaleString()} <span className="text-slate-400 font-normal">({cause.percentage}%)</span>
-                          </span>
-                        </div>
-                        {/* Progress Bar */}
-                        <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-500"
-                            style={{ width: `${cause.percentage}%`, backgroundColor: barColor }}
-                          />
-                        </div>
-                        <p className="text-[10px] text-slate-400 truncate">
-                          {cause.description}
-                        </p>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            {/* Most Impacted Gateway Card */}
-            <div className="mt-5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/60">
-              <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
-                <span className="font-semibold uppercase tracking-wider">Gateway Paling Banyak Gangguan</span>
-                <span className="font-mono font-bold text-rose-500">
-                  {summary?.most_affected_gateway?.incident_count || 0} Insiden
-                </span>
-              </div>
-              <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                {summary?.most_affected_gateway?.gateway_id} &bull; {summary?.most_affected_gateway?.location}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                Client: {summary?.most_affected_gateway?.client_name}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Navigation Tabs for Tables: Offline Devices vs All Incident Records */}
-        <div className="bg-white dark:bg-[#0b1120] border border-slate-200/90 dark:border-slate-800/80 rounded-2xl shadow-xs overflow-hidden">
-          {/* Sub Header & Search Bar */}
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setActiveTab("overview")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === "overview"
-                    ? "bg-[#0073ea] text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                }`}
-              >
-                Perangkat Offline & Outage ({filteredOfflineDevices.length})
-              </button>
-              <button
-                onClick={() => setActiveTab("incidents")}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === "incidents"
-                    ? "bg-[#0073ea] text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                }`}
-              >
-                Daftar Riwayat Insiden ({incidentItems.length})
-              </button>
-            </div>
-
-            {/* Table Search Input */}
-            <div className="relative min-w-[240px]">
-              <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Cari Gateway ID, lokasi, atau penyebab..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 rounded-xl text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-hidden focus:border-[#0073ea]"
-              />
-            </div>
-          </div>
-
-          {/* TAB 1: Offline Gateways Table */}
-          {activeTab === "overview" && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
-                <thead className="bg-slate-50/80 dark:bg-slate-900/60 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
-                  <tr>
-                    <th className="py-3 px-4">Gateway ID</th>
-                    <th className="py-3 px-4">Lokasi & Klien</th>
-                    <th className="py-3 px-4">Model Hardware</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">Penyebab Gangguan (Root Cause)</th>
-                    <th className="py-3 px-4">Komponen Bermasalah</th>
-                    <th className="py-3 px-4">Durasi / Uptime</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {filteredOfflineDevices.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-10 text-slate-400 text-xs">
-                        Tidak ada perangkat offline yang terdeteksi pada kriteria pencarian ini
-                      </td>
+              {/* Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
+                      <th className="text-left py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("name")}>
+                        <span className="inline-flex items-center gap-1">Gateway / Lokasi <ArrowUpDown className="size-3" /></span>
+                      </th>
+                      <th className="text-center py-2.5 px-2">Box / Provider</th>
+                      <th className="text-center py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("status")}>
+                        <span className="inline-flex items-center gap-1">Status <ArrowUpDown className="size-3" /></span>
+                      </th>
+                      <th className="text-center py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("incident_count")}>
+                        <span className="inline-flex items-center gap-1">Insiden <ArrowUpDown className="size-3" /></span>
+                      </th>
+                      <th className="text-left py-2.5 px-2">Diagnosa Root Cause &amp; Evidence</th>
+                      <th className="text-right py-2.5 px-2">Aksi</th>
                     </tr>
-                  ) : (
-                    filteredOfflineDevices.map((dev) => (
-                      <tr
-                        key={dev.gateway_id}
-                        className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                          {dev.gateway_id}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100">{dev.location}</div>
-                          <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.2 rounded-sm bg-blue-50 dark:bg-blue-950/40 text-[#0073ea] font-medium border border-blue-200/50">
-                            {dev.client_name}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap text-slate-500 dark:text-slate-400 text-[11px]">
-                          {dev.hardware_type}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60">
-                            <span className="size-1.5 rounded-full bg-rose-500 animate-pulse" />
-                            {dev.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-medium text-slate-800 dark:text-slate-200 max-w-xs">
-                          {dev.primary_cause}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border"
-                            style={{
-                              backgroundColor: `${CAUSE_COLORS[dev.root_cause_metric] || "#64748b"}15`,
-                              borderColor: `${CAUSE_COLORS[dev.root_cause_metric] || "#64748b"}40`,
-                              color: CAUSE_COLORS[dev.root_cause_metric] || "#64748b",
-                            }}
-                          >
-                            {dev.root_cause_metric.replace("_", " ")}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                          {dev.uptime}
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                    {loadingPoint ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-400">
+                          Memuat detail perangkat...
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* TAB 2: Incidents List Table */}
-          {activeTab === "incidents" && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-300">
-                <thead className="bg-slate-50/80 dark:bg-slate-900/60 text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
-                  <tr>
-                    <th className="py-3 px-4">Waktu (WIB)</th>
-                    <th className="py-3 px-4">Gateway ID</th>
-                    <th className="py-3 px-4">Lokasi & Klien</th>
-                    <th className="py-3 px-4">Komponen</th>
-                    <th className="py-3 px-4">Judul & Keterangan Insiden</th>
-                    <th className="py-3 px-4">Durasi</th>
-                    <th className="py-3 px-4">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {incidentItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="text-center py-10 text-slate-400 text-xs">
-                        Tidak ada riwayat insiden untuk tanggal {selectedDate}
-                      </td>
-                    </tr>
-                  ) : (
-                    incidentItems.map((inc) => (
-                      <tr
-                        key={inc.id}
-                        className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <td className="py-3 px-4 font-mono text-[11px] whitespace-nowrap">
-                          {inc.start_time_wib || "-"}
-                        </td>
-                        <td className="py-3 px-4 font-mono font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                          {inc.gateway_id}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100">{inc.location}</div>
-                          <span className="text-[10px] text-slate-400">{inc.client_name}</span>
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border"
-                            style={{
-                              backgroundColor: `${CAUSE_COLORS[inc.metric] || "#64748b"}15`,
-                              borderColor: `${CAUSE_COLORS[inc.metric] || "#64748b"}40`,
-                              color: CAUSE_COLORS[inc.metric] || "#64748b",
-                            }}
-                          >
-                            {inc.metric.replace("_", " ")}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 max-w-sm">
-                          <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{inc.title}</div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{inc.description}</div>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                          {inc.duration}
-                        </td>
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                              inc.status === "ACTIVE"
-                                ? "bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800/60"
-                                : "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60"
-                            }`}
-                          >
-                            {inc.status}
-                          </span>
+                    ) : pagedDevices.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-400">
+                          Tidak ada perangkat yang cocok dengan filter.
                         </td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      pagedDevices.map((dev) => (
+                        <tr key={dev.device_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="py-2.5 px-2 max-w-[260px]">
+                            <div className="font-bold font-mono text-slate-900 dark:text-white">{dev.name}</div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={dev.location}>
+                              {dev.location}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                            <div className="inline-flex flex-col items-center gap-1">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  dev.box_type === "putih"
+                                    ? "bg-slate-100 dark:bg-slate-200 text-slate-900 border-slate-300"
+                                    : "bg-slate-800 text-slate-100 border-slate-700"
+                                }`}
+                              >
+                                {dev.box_type === "putih" ? "Putih" : "Hitam"}
+                              </span>
+                              <span className="text-[10px] text-slate-400">{dev.provider}</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2 text-center whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                dev.status === "ONLINE"
+                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                              }`}
+                            >
+                              <span
+                                className={`size-1.5 rounded-full ${
+                                  dev.status === "ONLINE" ? "bg-emerald-500" : "bg-rose-500"
+                                }`}
+                              />
+                              {dev.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 text-center font-mono font-bold text-slate-700 dark:text-slate-200">
+                            {dev.incident_count}
+                          </td>
+                          <td className="py-2.5 px-2 max-w-[340px]">
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${getAIOpsBadgeClass(
+                                  dev.evidence?.badge_color
+                                )}`}
+                              >
+                                {dev.evidence?.badge || dev.offline_reason}
+                              </span>
+                              <p
+                                className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                                title={dev.evidence?.snippet || dev.offline_reason_desc}
+                              >
+                                {dev.evidence?.snippet || dev.offline_reason_desc}
+                              </p>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => setInspectDevice(dev)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#0073ea]/10 hover:bg-[#0073ea]/20 text-[#0073ea] dark:text-[#3894ff] border border-[#0073ea]/25 transition cursor-pointer"
+                            >
+                              <Eye className="size-3.5" />
+                              <span>Logs</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination */}
+              {totalPages > 1 && (
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  <span>
+                    Halaman {page} dari {totalPages} ({filteredDevices.length} device)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+                    >
+                      Prev
+                    </button>
+                    <button
+                      type="button"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
+
+      {/* Device Inspect Modal (Incidents + Raw Telemetry Logs) */}
+      <DeviceInspectModal
+        device={inspectDevice}
+        bucketUtc={selectedBucketUtc}
+        onClose={() => setInspectDevice(null)}
+      />
     </AppLayout>
   );
 }
