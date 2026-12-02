@@ -69,6 +69,8 @@ export interface ISystemHealthSummary {
   offline_percent?: number;
   healthy: number;
   healthy_percent: number;
+  hardware_issue?: number;
+  hardware_issue_percent?: number;
   warning: number;
   warning_percent: number;
   critical: number;
@@ -140,6 +142,12 @@ export interface IGatewayItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  hardware_issue?: boolean;
+  offline_duration?: string | null;
+  cpu_temp?: number | null;
 }
 
 export interface ISystemHealthDashboardData {
@@ -297,6 +305,12 @@ export interface ICellularGatewayItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  hardware_issue?: boolean;
+  offline_duration?: string | null;
+  cpu_temp?: number | null;
 }
 
 export interface ICellularDashboardData {
@@ -486,6 +500,12 @@ export interface IDVRGatewayItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  hardware_issue?: boolean;
+  offline_duration?: string | null;
+  cpu_temp?: number | null;
 }
 
 export interface IDVRDashboardData {
@@ -1421,9 +1441,33 @@ export interface IGatewayDetailData {
   type: string;
   model: string;
   ip_address: string;
+  vpn_ip?: string | null;
   uptime: string;
   last_update: string;
   service_status: string;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  hardware_issue?: boolean;
+  offline_duration?: string | null;
+  last_seen_wib?: string;
+  evidence_badges?: Array<{ label: string; tone: string }>;
+  recent_logs?: Array<{ time_wib: string; metric: string; message: string; status: string }>;
+  last_hardware_snapshot?: {
+    cpu_percent?: number | string | null;
+    cpu_temp?: number | null;
+    ram_percent?: number | string | null;
+    ram_used_mb?: number | null;
+    ram_total_mb?: number | null;
+    disk_percent?: number | string | null;
+    sd_used_gb?: number | string | null;
+    sd_total_gb?: number | string | null;
+    storage_health?: string | null;
+    storage_health_percent?: number | string | null;
+    power_status?: string | null;
+    battery_percent?: number | null;
+    voltage?: string | null;
+  };
   cpu_percent: number | string;
   cpu_min: string;
   cpu_max: string;
@@ -1620,6 +1664,13 @@ export interface ICellularGatewayDetailData {
     status: string;
     severity?: string;
   } | null;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  offline_duration?: string | null;
+  last_seen_wib?: string;
+  evidence_badges?: Array<{ label: string; tone: string }>;
+  recent_logs?: Array<{ time_wib: string; metric: string; message: string; status: string }>;
 }
 
 export const fetchCellularGatewayDetail = async (
@@ -1814,6 +1865,13 @@ export interface IDVRGatewayDetailData {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  hardware_issue?: boolean;
+  last_seen_wib?: string;
+  evidence_badges?: Array<{ label: string; tone: string }>;
+  recent_logs?: Array<{ time_wib: string; metric: string; message: string; status: string }>;
 }
 
 export const fetchDVRGatewayDetail = async (
@@ -2233,6 +2291,7 @@ export interface IOverviewSummaryData {
       critical: number;
       offline: number;
     };
+    variant_breakdown?: Record<string, { black: number; white: number }>;
   };
   cellular: {
     avg_rsrp: number | null;
@@ -2253,6 +2312,13 @@ export interface IOverviewSummaryData {
       no_signal: number;
     };
     sla_pct: number;
+    connection_distribution?: {
+      connected: number;
+      sim_issue: number;
+      modem_disconnected: number;
+      offline: number;
+    };
+    variant_breakdown?: Record<string, { black: number; white: number }>;
   };
   dvr: {
     total_cameras: number;
@@ -2273,6 +2339,7 @@ export interface IOverviewSummaryData {
       disconnected: number;
       offline: number;
     };
+    variant_breakdown?: Record<string, { black: number; white: number }>;
     total_storage_tb: number;
     used_storage_tb: number;
     storage_used_pct: number;
@@ -2284,9 +2351,14 @@ export interface IOverviewSummaryData {
     total: number;
     online: number;
     offline: number;
+    health_normal?: number;
+    health_issue?: number;
     sim_ready: number;
+    sim_issue?: number;
     recording_active: number;
-    uptime_pct: number;
+    dvr_not_recording?: number;
+    dvr_disconnected?: number;
+    dvr_issue?: number;
   }>;
   subsystem_comparison: Array<{
     name: string;
@@ -2338,7 +2410,64 @@ export const useOverviewSummary = () => {
   return useQuery({
     queryKey: ["overviewSummary"],
     queryFn: fetchOverviewSummary,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
+    staleTime: 30000,
+  });
+};
+
+export interface IOfflineDiagnosticItem {
+  device_uuid: string;
+  gateway_id: string;
+  location: string;
+  client_name: string;
+  variant: string;
+  vpn_ip?: string | null;
+  host_reachable?: boolean | null;
+  last_seen_wib: string;
+  offline_duration: string;
+  offline_minutes: number | null;
+  cause_key:
+    | "agent_down"
+    | "power_loss"
+    | "overheat"
+    | "cellular_drop"
+    | "unknown_disconnect"
+    | "never_seen"
+    | string;
+  cause_label: string;
+  cause_severity: "critical" | "warning" | "neutral" | string;
+  parameter_source: string;
+  evidence_badges: Array<{ label: string; tone: "critical" | "warning" | "ok" | "neutral" | string }>;
+  recent_logs: Array<{ time_wib: string; metric: string; message: string; status: string }>;
+  last_temp_c: number | null;
+  last_csq: number | null;
+}
+
+export interface IOverviewOfflineDiagnostics {
+  total_offline: number;
+  cause_summary: {
+    agent_down: number;
+    power_loss: number;
+    overheat: number;
+    cellular_drop: number;
+    unknown_disconnect: number;
+    never_seen: number;
+  };
+  devices: IOfflineDiagnosticItem[];
+  updated_at: string;
+}
+
+export const useOverviewOfflineDiagnostics = (
+  enabled: boolean,
+  category: string = "offline",
+) => {
+  return useQuery({
+    queryKey: ["overviewOfflineDiagnostics", category],
+    queryFn: () =>
+      fetchAuthJson<IOverviewOfflineDiagnostics>(
+        `${API_BASE_URL}/monitoring/overview/offline-diagnostics?category=${encodeURIComponent(category)}`
+      ),
+    enabled,
     staleTime: 15000,
   });
 };
@@ -2399,6 +2528,12 @@ export interface IOfflineDeviceItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  condition_label?: string;
+  condition_desc?: string;
+  condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  hardware_issue?: boolean;
+  offline_duration?: string | null;
+  cpu_temp?: number | null;
 }
 
 export interface IIncidentDetailItem {
@@ -2769,3 +2904,170 @@ export const useObservatorySla = (startDate: string, endDate: string, client = "
 
 export const triggerObservatorySync = async () =>
   fetchAuthJson<IObservatoryOverview>(`${API_BASE_URL}/monitoring/analytics/sync`, { method: "POST" });
+
+// =========================================================================
+// PREDICTIVE MAINTENANCE (CATBOOST ML)
+// =========================================================================
+
+export type PredictiveModuleKey = "system_health" | "cellular" | "dvr";
+
+export interface IPredictiveModulePrediction {
+  probability: number;
+  prob_pct: number;
+  severity: "Critical" | "Warning" | "Normal" | string;
+  horizon: string;
+}
+
+export interface IPredictiveRecommendation {
+  module: string;
+  severity: string;
+  action: string;
+  detail?: string;
+}
+
+export interface IPredictiveDeviceItem {
+  gateway_id: string;
+  device_uuid: string;
+  location: string;
+  client_name: string;
+  variant: string;
+  vpn_ip?: string | null;
+  prob_pct: number;
+  probability: number;
+  severity: "Critical" | "Warning" | "Normal" | string;
+  overall_severity: string;
+  horizon: string;
+  telemetry: Record<string, any>;
+  all_predictions: {
+    system_health: IPredictiveModulePrediction;
+    cellular: IPredictiveModulePrediction;
+    dvr: IPredictiveModulePrediction;
+  };
+  top_action: string;
+  recommendations: IPredictiveRecommendation[];
+  last_telemetry_wib: string;
+  records_analyzed: number;
+}
+
+export interface IPredictiveDashboardData {
+  module: {
+    key: PredictiveModuleKey;
+    title: string;
+    horizon: string;
+    warn_threshold: number;
+    crit_threshold: number;
+    model_file: string;
+    description: string;
+    top_features: Array<{ name: string; weight: string; desc: string }>;
+  };
+  ml_status: {
+    online: boolean;
+    is_syncing: boolean;
+    last_sync: string | null;
+    error: string | null;
+    source: string;
+  };
+  summary: {
+    total: number;
+    critical: number;
+    warning: number;
+    normal: number;
+    avg_risk_pct: number;
+    smartbox_black: number;
+    smartbox_white: number;
+  };
+  client_options: string[];
+  devices: IPredictiveDeviceItem[];
+  pagination: {
+    total_items: number;
+    total_pages: number;
+    current_page: number;
+    page_size: number;
+    showing_start: number;
+    showing_end: number;
+  };
+}
+
+export interface IPredictiveFilters {
+  module: PredictiveModuleKey;
+  search?: string;
+  client?: string;
+  severity?: string;
+  variant?: string;
+  sortBy?: string;
+  sortOrder?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+}
+
+export interface IPredictiveTrendPoint {
+  time: string;
+  cpu_temp: number | null;
+  cpu_percent: number | null;
+  ram_pct: number | null;
+  disk_pct: number | null;
+  csq: number | null;
+  rsrp: number | null;
+  ping_ms: number | null;
+  packet_loss: number | null;
+  hdd_temp: number | null;
+  hdd_health: number | null;
+  nvr_online: number;
+}
+
+export interface IPredictiveDeviceDetail {
+  gateway_id: string;
+  device_uuid: string;
+  location: string;
+  client_name: string;
+  variant: string;
+  vpn_ip?: string | null;
+  overall_severity: string;
+  predictions: {
+    system_health: IPredictiveModulePrediction;
+    cellular: IPredictiveModulePrediction;
+    dvr: IPredictiveModulePrediction;
+  };
+  telemetry: Record<string, any>;
+  recommendations: IPredictiveRecommendation[];
+  last_telemetry_wib: string;
+  records_analyzed: number;
+  data_source: string;
+  trend_48h: IPredictiveTrendPoint[];
+}
+
+export const usePredictiveDashboard = (filters: IPredictiveFilters) =>
+  useQuery({
+    queryKey: ["predictiveDashboard", filters],
+    queryFn: () => {
+      const qs = new URLSearchParams({ module: filters.module });
+      if (filters.search) qs.set("search", filters.search);
+      if (filters.client && !filters.client.startsWith("All")) qs.set("client", filters.client);
+      if (filters.severity && !filters.severity.startsWith("All")) qs.set("severity", filters.severity);
+      if (filters.variant && !filters.variant.startsWith("All")) qs.set("variant", filters.variant);
+      if (filters.sortBy) qs.set("sort_by", filters.sortBy);
+      if (filters.sortOrder) qs.set("sort_order", filters.sortOrder);
+      if (filters.page) qs.set("page", String(filters.page));
+      if (filters.pageSize) qs.set("page_size", String(filters.pageSize));
+      return fetchAuthJson<IPredictiveDashboardData>(
+        `${API_BASE_URL}/monitoring/predictive/dashboard?${qs.toString()}`
+      );
+    },
+    refetchInterval: 60000,
+    staleTime: 30000,
+  });
+
+export const usePredictiveDeviceDetail = (gatewayId: string | null) =>
+  useQuery({
+    queryKey: ["predictiveDeviceDetail", gatewayId],
+    queryFn: () =>
+      fetchAuthJson<IPredictiveDeviceDetail>(
+        `${API_BASE_URL}/monitoring/predictive/device/${encodeURIComponent(gatewayId || "")}`
+      ),
+    enabled: Boolean(gatewayId),
+    staleTime: 30000,
+  });
+
+export const triggerPredictiveRefresh = async () =>
+  fetchAuthJson<Record<string, any>>(`${API_BASE_URL}/monitoring/predictive/refresh`, { method: "POST" });
+

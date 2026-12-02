@@ -1,1276 +1,588 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { SmartBoxIllustration } from "@/components/ui/SummaryCard";
+import { OfflineDiagnosticsModal } from "@/components/overview/OfflineDiagnosticsModal";
+import { ModuleSummaryCard } from "@/components/overview/ModuleSummaryCard";
+import { useOverviewSummary } from "@/store/api/monitoring";
 import {
-  useOverviewSummary,
-  IOverviewActiveIncident,
-} from "@/store/api/monitoring";
-import {
-  Server,
   Radio,
   Video,
   Cpu,
-  MapPin,
-  CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  ArrowUpRight,
-  Clock,
-  ChevronRight,
-  FileSpreadsheet,
-  Search,
-  RefreshCw,
-  Flame,
-  WifiOff,
-  BarChart2,
-  Bell,
-  History,
-  Disc,
   Building2,
-  HardDrive,
-  Activity,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from "recharts";
-
-const CustomDonutTooltip = ({ active, payload }: any) => {
-  if (active && payload && payload.length) {
-    const item = payload[0];
-    return (
-      <div className="bg-slate-900/95 text-white text-[11px] px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700 font-sans z-50">
-        <div className="flex items-center gap-1.5 font-bold">
-          <span
-            className="size-2 rounded-full"
-            style={{ backgroundColor: item.payload?.color }}
-          />
-          <span>{item.name}</span>
-        </div>
-        <div className="text-slate-300 mt-0.5 font-mono">
-          {Number(item.value).toLocaleString()} units
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
-
-const CustomBarTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    const row = payload[0]?.payload;
-    return (
-      <div className="bg-slate-900/95 text-white text-[11px] px-3 py-2 rounded-xl shadow-xl border border-slate-700 font-sans z-50">
-        <div className="font-bold text-slate-200 mb-1">{label}</div>
-        <div className="flex items-center justify-between gap-4 text-emerald-400">
-          <span>Healthy / Online:</span>
-          <span className="font-mono font-bold">
-            {row?.healthy?.toLocaleString()} ({row?.healthy_pct}%)
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-4 text-rose-400 mt-0.5">
-          <span>Issue / Offline:</span>
-          <span className="font-mono font-bold">
-            {row?.issue?.toLocaleString()}
-          </span>
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
 
 export default function OverviewPage() {
-  const [mounted, setMounted] = useState(false);
-  const [incidentPanelTab, setIncidentPanelTab] = useState<"active" | "history">(
-    "active",
-  );
-  const [activeIncidentFilter, setActiveIncidentFilter] = useState<
-    "all" | "offline" | "cellular" | "dvr" | "system"
-  >("all");
-  const [incidentSearch, setIncidentSearch] = useState("");
-  const [visibleLimit, setVisibleLimit] = useState(6);
+  const [detailModal, setDetailModal] = useState<{
+    open: boolean;
+    category: string;
+    title: string;
+    client?: string | null;
+  }>({ open: false, category: "offline", title: "Offline Devices Detail", client: null });
 
-  const incidentsSectionRef = useRef<HTMLDivElement>(null);
+  const openDetailModal = (
+    category: string,
+    title: string,
+    client: string | null = null
+  ) => {
+    setDetailModal({ open: true, category, title, client });
+  };
 
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const { data: overview, isLoading, isFetching, refetch } = useOverviewSummary();
+  const { data: overview } = useOverviewSummary();
 
   const fleet = overview?.fleet;
   const sys = overview?.system_health;
   const cel = overview?.cellular;
   const dvr = overview?.dvr;
-  const incSummary = overview?.incidents_summary;
-  const activeIncidents = overview?.active_incidents || [];
-  const historyAlerts = overview?.recent_history_alerts || [];
   const clientsSummary = overview?.clients_summary || [];
-  const subsystemComparison = overview?.subsystem_comparison || [];
 
   const totalGateways = fleet?.total_gateways ?? 0;
-  const totalLocations = fleet?.total_locations ?? 0;
   const onlineCount = fleet?.online ?? 0;
   const offlineCount = fleet?.offline ?? 0;
   const onlinePct = fleet?.online_percent ?? 0;
 
-  // Donut datasets
-  const systemDonutData = useMemo(() => {
-    if (!fleet) return [];
-    return [
-      { name: "Online", value: onlineCount, color: "#00c875" },
-      { name: "Offline", value: offlineCount, color: "#e2445c" },
-    ].filter((d) => d.value > 0);
-  }, [fleet, onlineCount, offlineCount]);
+  const sysHealthyCount = sys?.health_distribution?.normal ?? 0;
+  const celConnectedCount = cel?.connection_distribution?.connected ?? cel?.sim_ready ?? 0;
+  const dvrRecordingCount = dvr?.recording_distribution?.recording ?? 0;
 
-  const cellularDonutData = useMemo(() => {
-    if (!cel) return [];
-    const simMissingOnline = Math.max(0, cel.sim_not_detected - offlineCount);
-    return [
-      { name: "SIM Ready", value: cel.sim_ready, color: "#00d2ff" },
-      { name: "SIM / Modem Down", value: simMissingOnline, color: "#fdab3d" },
-      { name: "Offline", value: offlineCount, color: "#e2445c" },
-    ].filter((d) => d.value > 0);
-  }, [cel, offlineCount]);
-
-  const dvrDonutData = useMemo(() => {
-    const rd = dvr?.recording_distribution;
-    if (!rd) return [];
-    return [
-      { name: "Recording", value: rd.recording, color: "#00c875" },
-      { name: "Not Recording", value: rd.not_recording, color: "#fdab3d" },
-      { name: "DVR Disconnected", value: rd.disconnected, color: "#e2445c" },
-      { name: "Offline", value: rd.offline, color: "#64748b" },
-    ].filter((d) => d.value > 0);
-  }, [dvr?.recording_distribution]);
-
-  // Filter active incidents
-  const filteredIncidents = useMemo(() => {
-    return activeIncidents.filter((item: IOverviewActiveIncident) => {
-      if (activeIncidentFilter === "offline" && item.category !== "offline")
-        return false;
-      if (activeIncidentFilter === "cellular" && item.category !== "cellular")
-        return false;
-      if (activeIncidentFilter === "dvr" && item.category !== "dvr")
-        return false;
-      if (activeIncidentFilter === "system" && item.category !== "system")
-        return false;
-
-      if (incidentSearch.trim() !== "") {
-        const q = incidentSearch.toLowerCase();
-        return (
-          item.device_id.toLowerCase().includes(q) ||
-          item.location.toLowerCase().includes(q) ||
-          item.client.toLowerCase().includes(q) ||
-          item.alert_title.toLowerCase().includes(q) ||
-          item.alert_detail.toLowerCase().includes(q) ||
-          item.metric.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [activeIncidents, activeIncidentFilter, incidentSearch]);
-
-  const displayedIncidents = useMemo(
-    () => filteredIncidents.slice(0, visibleLimit),
-    [filteredIncidents, visibleLimit],
-  );
-
-  const jumpToIncidentFilter = (
-    filter: "all" | "offline" | "cellular" | "dvr" | "system",
-  ) => {
-    setIncidentPanelTab("active");
-    setActiveIncidentFilter(filter);
-    setVisibleLimit(6);
-    incidentsSectionRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-  };
-
-  const rsrpBadgeColor =
-    cel?.signal_quality === "Poor" || cel?.signal_quality === "No Signal"
-      ? "text-rose-500"
-      : cel?.signal_quality === "Fair"
-        ? "text-amber-500"
-        : "text-[#00c875]";
+  const sysHealthyPct =
+    onlineCount > 0 ? `${((sysHealthyCount / onlineCount) * 100).toFixed(1)}%` : "0%";
+  const celConnectedPct =
+    onlineCount > 0 ? `${((celConnectedCount / onlineCount) * 100).toFixed(1)}%` : "0%";
+  const dvrRecordingPct =
+    onlineCount > 0 ? `${((dvrRecordingCount / onlineCount) * 100).toFixed(1)}%` : "0%";
 
   return (
-    <AppLayout
-      title="Overview"
-      headerRight={
-        <div className="flex items-center gap-2.5">
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs">
-            <span className="size-2 rounded-full bg-[#00c875] animate-ping" />
-            <span className="font-bold text-[#00c875]">{onlinePct}% Online</span>
-            <span className="text-slate-400">
-              ({onlineCount}/{totalGateways})
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            title="Refresh overview"
-          >
-            <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin" : ""}`} />
-          </button>
-
-          <Link
-            href="/reports/sla"
-            className="bg-[#0073ea] hover:bg-blue-600 active:scale-95 text-white text-xs font-semibold px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow-xs transition-all"
-          >
-            <FileSpreadsheet className="size-3.5" />
-            <span>Report SLA</span>
-          </Link>
-        </div>
-      }
-    >
+    <AppLayout title="Overview">
       <div className="space-y-5 max-w-[1600px] mx-auto pb-12 font-sans transition-colors">
         {/* ========================================================= */}
-        {/* 1. TOP EXECUTIVE KPI STRIP (5 SUMMARY TILES)              */}
+        {/* 1. TOP EXECUTIVE KPI STRIP (3 COMPACT TILES)              */}
         {/* ========================================================= */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3.5">
-          {/* Tile 1: Total Locations */}
-          <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Total Locations
-              </div>
-              <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5 leading-none">
-                {totalLocations.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1.5">
-                {fleet?.total_clients ?? 0} Active Client
-              </div>
-            </div>
-            <div className="size-10 rounded-xl bg-blue-500/10 text-[#0073ea] flex items-center justify-center shrink-0">
-              <MapPin className="size-5" />
-            </div>
-          </div>
-
-          {/* Tile 2: Total Devices & SmartBox Types */}
-          <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Total Gateways
-              </div>
-              <div className="text-2xl font-black text-slate-900 dark:text-white mt-0.5 leading-none">
-                {totalGateways.toLocaleString()}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1.5">
-                Black: {fleet?.smartbox_hitam.total ?? 0} • White:{" "}
-                {fleet?.smartbox_putih.total ?? 0}
-              </div>
-            </div>
-            <div className="size-10 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
-              <Server className="size-5" />
-            </div>
-          </div>
-
-          {/* Tile 3: Online vs Offline Right Now */}
-          <button
-            type="button"
-            onClick={() => jumpToIncidentFilter("offline")}
-            className="text-left bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 hover:border-rose-500/50 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3 transition-colors cursor-pointer"
-          >
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Gateway Status
-              </div>
-              <div className="flex items-baseline gap-2 mt-0.5 leading-none">
-                <span className="text-2xl font-black text-[#00c875]">
-                  {onlineCount}
-                </span>
-                <span className="text-xs font-bold text-slate-400">On</span>
-                <span className="text-slate-300 dark:text-slate-700">/</span>
-                <span className="text-xl font-black text-[#e2445c]">
-                  {offlineCount}
-                </span>
-                <span className="text-xs font-bold text-rose-400">Off</span>
-              </div>
-              <div className="text-[11px] text-[#00c875] font-semibold mt-1.5">
-                {onlinePct}% Fleet Online
-              </div>
-            </div>
-            <div className="size-10 rounded-xl bg-emerald-500/10 text-[#00c875] flex items-center justify-center shrink-0">
-              <CheckCircle2 className="size-5" />
-            </div>
-          </button>
-
-          {/* Tile 4: DVR Recording Status */}
-          <button
-            type="button"
-            onClick={() => jumpToIncidentFilter("dvr")}
-            className="text-left bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 hover:border-amber-500/50 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3 transition-colors cursor-pointer"
-          >
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                DVR Recording
-              </div>
-              <div className="flex items-baseline gap-2 mt-0.5 leading-none">
-                <span className="text-2xl font-black text-[#00c875]">
-                  {dvr?.recording_active ?? 0}
-                </span>
-                <span className="text-xs font-bold text-slate-400">Rec</span>
-                <span className="text-slate-300 dark:text-slate-700">/</span>
-                <span className="text-xl font-black text-[#fdab3d]">
-                  {dvr?.recording_issue ?? 0}
-                </span>
-                <span className="text-xs font-bold text-amber-400">Off</span>
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1.5">
-                {dvr?.recording_active_pct ?? 0}% Active Recording
-              </div>
-            </div>
-            <div className="size-10 rounded-xl bg-orange-500/10 text-[#fdab3d] flex items-center justify-center shrink-0">
-              <Disc className="size-5" />
-            </div>
-          </button>
-
-          {/* Tile 5: Active Outages & Offline */}
-          <button
-            type="button"
-            onClick={() => jumpToIncidentFilter("all")}
-            className="col-span-2 sm:col-span-1 text-left bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 hover:border-rose-500/50 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3 transition-colors cursor-pointer"
-          >
-            <div>
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Offline &amp; Down
-              </div>
-              <div className="text-2xl font-black text-rose-500 mt-0.5 leading-none">
-                {incSummary?.total_active_alerts ?? 0}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-1.5">
-                {incSummary?.offline_count ?? 0} Gateway •{" "}
-                {(incSummary?.cellular_count ?? 0) + (incSummary?.dvr_count ?? 0)} Modem/DVR
-              </div>
-            </div>
-            <div className="size-10 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
-              <WifiOff className="size-5" />
-            </div>
-          </button>
-        </div>
-
-        {/* ========================================================= */}
-        {/* 2. OFFLINE GATEWAYS & SUBSYSTEM OUTAGES (TOP PRIORITY)    */}
-        {/* ========================================================= */}
-        <div
-          ref={incidentsSectionRef}
-          className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs space-y-4"
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/70">
-            <div>
-              <div className="flex items-center gap-2">
-                <WifiOff className="size-4 text-rose-500" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Offline Gateways &amp; Subsystem Outages
-                </h2>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Live list of offline gateways, disconnected modems/SIM, DVR &amp; camera downtime
-              </p>
-            </div>
-
-            <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-[#060c18] p-1 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIncidentPanelTab("active")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                  incidentPanelTab === "active"
-                    ? "bg-[#0073ea] text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400"
-                }`}
-              >
-                <Bell className="size-3.5" />
-                <span>Active ({activeIncidents.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIncidentPanelTab("history")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                  incidentPanelTab === "history"
-                    ? "bg-[#0073ea] text-white shadow-xs"
-                    : "text-slate-600 dark:text-slate-400"
-                }`}
-              >
-                <History className="size-3.5" />
-                <span>History ({historyAlerts.length})</span>
-              </button>
-            </div>
-          </div>
-
-          {incidentPanelTab === "active" && (
-            <div className="space-y-3">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 scrollbar-none">
-                  {[
-                    { id: "all", label: `All (${incSummary?.total_active_alerts ?? 0})` },
-                    { id: "offline", label: `Gateway Offline (${incSummary?.offline_count ?? 0})` },
-                    { id: "cellular", label: `Modem / SIM (${incSummary?.cellular_count ?? 0})` },
-                    { id: "dvr", label: `DVR / Camera (${incSummary?.dvr_count ?? 0})` },
-                    { id: "system", label: `Power (${incSummary?.system_count ?? 0})` },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveIncidentFilter(tab.id as any);
-                        setVisibleLimit(6);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer shrink-0 ${
-                        activeIncidentFilter === tab.id
-                          ? "bg-[#0073ea] text-white shadow-xs"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="relative w-full lg:w-64 shrink-0">
-                  <Search className="absolute left-3 top-2 size-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search location, ID, status..."
-                    value={incidentSearch}
-                    onChange={(e) => {
-                      setIncidentSearch(e.target.value);
-                      setVisibleLimit(6);
-                    }}
-                    className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden focus:border-blue-500"
-                  />
-                </div>
-              </div>
-
-              {isLoading ? (
-                <div className="py-8 text-center text-xs text-slate-400">
-                  Loading fleet status...
-                </div>
-              ) : displayedIncidents.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                        <th className="py-2 px-3">Location</th>
-                        <th className="py-2 px-3">Client</th>
-                        <th className="py-2 px-3">Status</th>
-                        <th className="py-2 px-3">Issue</th>
-                        <th className="py-2 px-3">Detail</th>
-                        <th className="py-2 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                      {displayedIncidents.map((inc) => {
-                        const isGatewayOff = inc.category === "offline";
-                        const statusLabel = isGatewayOff
-                          ? "OFFLINE"
-                          : inc.severity === "disconnected"
-                            ? "DISCONNECTED"
-                            : inc.alert_title.includes("SIM")
-                              ? "NO SIM"
-                              : inc.alert_title.includes("Recording")
-                                ? "NOT RECORDING"
-                                : inc.category === "dvr"
-                                  ? "CAM OFFLINE"
-                                  : "BATTERY";
-                        return (
-                          <tr
-                            key={inc.id}
-                            className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
-                          >
-                            <td className="py-2.5 px-3 max-w-[220px]">
-                              <div
-                                className="font-semibold text-slate-900 dark:text-white truncate"
-                                title={inc.location}
-                              >
-                                {inc.location}
-                              </div>
-                              <div className="text-[10px] font-mono text-slate-400">
-                                {inc.device_id} • {inc.model}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 font-medium whitespace-nowrap">
-                              {inc.client || "-"}
-                            </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                  isGatewayOff
-                                    ? "bg-rose-500/15 text-rose-500 border border-rose-500/30"
-                                    : "bg-orange-500/15 text-orange-500 border border-orange-500/30"
-                                }`}
-                              >
-                                {isGatewayOff ? (
-                                  <WifiOff className="size-3" />
-                                ) : (
-                                  <XCircle className="size-3" />
-                                )}
-                                {statusLabel}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3">
-                              <div
-                                className={`font-semibold ${
-                                  isGatewayOff ? "text-rose-500" : "text-slate-800 dark:text-slate-200"
-                                }`}
-                              >
-                                {inc.alert_title}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                                {inc.alert_detail}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 font-mono whitespace-nowrap">
-                              <div className="font-bold text-slate-800 dark:text-slate-200">
-                                {inc.metric}
-                              </div>
-                              <div className="text-[10px] text-slate-400 flex items-center gap-1">
-                                <Clock className="size-2.5" />
-                                {inc.duration !== "Active"
-                                  ? `Down ${inc.duration}`
-                                  : inc.last_update}
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <Link
-                                href={inc.detail_href}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#0073ea] hover:text-white dark:bg-slate-800 dark:hover:bg-[#0073ea] text-slate-700 dark:text-slate-200 text-[11px] font-semibold transition-colors"
-                              >
-                                Inspect <ArrowUpRight className="size-3" />
-                              </Link>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-
-                  {filteredIncidents.length > visibleLimit && (
-                    <div className="pt-3 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setVisibleLimit((prev) => prev + 10)}
-                        className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                      >
-                        Show More ({filteredIncidents.length - visibleLimit} more)
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="py-8 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
-                  <CheckCircle2 className="size-8 text-[#00c875] mx-auto mb-2" />
-                  <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                    All gateways &amp; subsystems are online
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-
-          {incidentPanelTab === "history" && (
-            <div className="overflow-x-auto">
-              {historyAlerts.length > 0 ? (
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                      <th className="py-2 px-3">Device</th>
-                      <th className="py-2 px-3">Metric</th>
-                      <th className="py-2 px-3">Description</th>
-                      <th className="py-2 px-3">Start (WIB)</th>
-                      <th className="py-2 px-3 text-center">Duration</th>
-                      <th className="py-2 px-3 text-center">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {historyAlerts.map((h) => (
-                      <tr
-                        key={h.id}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/30"
-                      >
-                        <td className="py-2.5 px-3 font-mono font-semibold text-slate-900 dark:text-white">
-                          {h.device_name}
-                        </td>
-                        <td className="py-2.5 px-3 uppercase text-[10px] font-bold text-slate-500">
-                          {h.metric}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">
-                          {h.description}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                          {h.start_time_wib || "-"}
-                        </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-semibold text-amber-500">
-                          {h.duration || "-"}
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              h.status === "ACTIVE"
-                                ? "bg-rose-500/15 text-rose-500"
-                                : "bg-emerald-500/15 text-[#00c875]"
-                            }`}
-                          >
-                            {h.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="py-8 text-center text-xs text-slate-400">
-                  No historical outage alerts logged in database yet.
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* ========================================================= */}
-        {/* 3. 3 MODULE SUMMARY CARDS WITH DONUT CHARTS               */}
-        {/* ========================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* MODULE 1: SYSTEM HEALTH SUMMARY */}
-          <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/60">
-                <div className="flex items-center gap-2.5">
-                  <div className="size-8 rounded-xl bg-emerald-500/10 text-[#00c875] flex items-center justify-center">
-                    <Cpu className="size-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      System Health
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Gateway Status, CPU, RAM &amp; Storage
-                    </p>
-                  </div>
-                </div>
-                <Link
-                  href="/system-health"
-                  className="text-xs font-semibold text-[#0073ea] hover:underline flex items-center gap-0.5"
-                >
-                  Detail <ChevronRight className="size-3.5" />
-                </Link>
-              </div>
-
-              {/* Donut + Legend */}
-              <div className="flex items-center gap-4 py-4">
-                <div className="w-28 h-28 relative shrink-0">
-                  {mounted && (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Tooltip content={<CustomDonutTooltip />} />
-                        <Pie
-                          data={systemDonutData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={32}
-                          outerRadius={48}
-                          paddingAngle={3}
-                          dataKey="value"
-                        >
-                          {systemDonutData.map((e, i) => (
-                            <Cell key={`sh-d-${i}`} fill={e.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-sm font-black text-slate-900 dark:text-white leading-none">
-                      {onlinePct}%
-                    </span>
-                    <span className="text-[9px] text-slate-400 mt-0.5">Online</span>
-                  </div>
-                </div>
-
-                <div className="flex-1 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span className="size-2 rounded-full bg-[#00c875]" />
-                      Online
-                    </span>
-                    <span className="font-bold font-mono text-[#00c875]">
-                      {onlineCount}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span className="size-2 rounded-full bg-[#e2445c]" />
-                      Offline
-                    </span>
-                    <span className="font-bold font-mono text-rose-500">
-                      {offlineCount}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800/50 text-[11px]">
-                    <span className="text-slate-400">SmartBox Black</span>
-                    <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                      <span className="text-[#00c875]">{fleet?.smartbox_hitam.online ?? 0}</span>
-                      {" / "}
-                      <span className="text-rose-500">{fleet?.smartbox_hitam.offline ?? 0} Off</span>
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-400">SmartBox White</span>
-                    <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                      <span className="text-[#00c875]">{fleet?.smartbox_putih.online ?? 0}</span>
-                      {" / "}
-                      <span className="text-rose-500">{fleet?.smartbox_putih.offline ?? 0} Off</span>
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Key Stats Grid */}
-            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/60 text-xs">
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">Avg CPU / RAM</div>
-                <div className="font-bold text-slate-900 dark:text-white font-mono mt-0.5">
-                  {sys?.cpu_avg ?? 0}% / {sys?.ram_avg ?? 0}%
-                </div>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">Avg Temp / Max</div>
-                <div className="font-bold text-slate-900 dark:text-white font-mono mt-0.5">
-                  {sys?.temp_avg ?? 0}°C /{" "}
-                  <span className="text-rose-500">{sys?.temp_max ?? 0}°C</span>
-                </div>
-              </div>
-              <div className="col-span-2 bg-slate-50 dark:bg-slate-900/60 rounded-xl px-2.5 py-2 flex items-center justify-between">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Root Disk Avg Usage
-                </span>
-                <span className="text-[11px] font-bold font-mono text-slate-800 dark:text-slate-200">
-                  {sys?.sd_avg ?? 0}% • Flash Life {sys?.avg_sd_life ?? 100}%
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* MODULE 2: CELLULAR SUMMARY */}
-          <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/60">
-                <div className="flex items-center gap-2.5">
-                  <div className="size-8 rounded-xl bg-cyan-500/10 text-[#00d2ff] flex items-center justify-center">
-                    <Radio className="size-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Cellular Connectivity
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Modem USB, SIM Card & 4G Signal
-                    </p>
-                  </div>
-                </div>
-                <Link
-                  href="/cellular"
-                  className="text-xs font-semibold text-[#0073ea] hover:underline flex items-center gap-0.5"
-                >
-                  Detail <ChevronRight className="size-3.5" />
-                </Link>
-              </div>
-
-              {/* Donut + Legend */}
-              <div className="flex items-center gap-4 py-4">
-                <div className="w-28 h-28 relative shrink-0">
-                  {mounted && (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Tooltip content={<CustomDonutTooltip />} />
-                        <Pie
-                          data={cellularDonutData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={32}
-                          outerRadius={48}
-                          paddingAngle={3}
-                          dataKey="value"
-                        >
-                          {cellularDonutData.map((e, i) => (
-                            <Cell key={`cel-d-${i}`} fill={e.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-sm font-black text-slate-900 dark:text-white leading-none">
-                      {cel?.sla_pct ?? 0}%
-                    </span>
-                    <span className="text-[9px] text-slate-400 mt-0.5">SIM OK</span>
-                  </div>
-                </div>
-
-                <div className="flex-1 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span className="size-2 rounded-full bg-[#00d2ff]" />
-                      SIM Ready
-                    </span>
-                    <span className="font-bold font-mono text-slate-900 dark:text-white">
-                      {cel?.sim_ready ?? 0}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span className="size-2 rounded-full bg-[#fdab3d]" />
-                      Modem / SIM Issue
-                    </span>
-                    <span className="font-bold font-mono text-amber-500">
-                      {Math.max(0, (cel?.sim_not_detected ?? 0) - offlineCount)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span className="size-2 rounded-full bg-[#e2445c]" />
-                      Device Offline
-                    </span>
-                    <span className="font-bold font-mono text-rose-500">
-                      {offlineCount}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800/50">
-                    <span className="text-slate-400">Avg Signal</span>
-                    <span className={`font-bold font-mono ${rsrpBadgeColor}`}>
-                      {cel?.avg_rsrp !== null && cel?.avg_rsrp !== undefined
-                        ? `${cel.avg_rsrp} dBm (${cel.signal_quality})`
-                        : "No Signal"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Key Stats Grid */}
-            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/60 text-xs">
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">Modem USB</div>
-                <div className="font-bold text-[#00c875] font-mono mt-0.5">
-                  {cel?.modem_connected ?? 0} OK •{" "}
-                  <span className="text-rose-500">
-                    {cel?.modem_disconnected ?? 0} Down
-                  </span>
-                </div>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">Top Provider</div>
-                <div className="font-bold text-slate-900 dark:text-white truncate mt-0.5">
-                  {cel?.top_provider ?? "-"} ({cel?.top_provider_pct ?? 0}%)
-                </div>
-              </div>
-              <div className="col-span-2 bg-slate-50 dark:bg-slate-900/60 rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400">
-                  Signal Quality:
-                </span>
-                <span className="font-semibold font-mono">
-                  <span className="text-[#00c875]">
-                    {(cel?.signal_distribution?.excellent ?? 0) +
-                      (cel?.signal_distribution?.good ?? 0)}{" "}
-                    Good
-                  </span>
-                  {" • "}
-                  <span className="text-[#fdab3d]">
-                    {cel?.signal_distribution?.fair ?? 0} Fair
-                  </span>
-                  {" • "}
-                  <span className="text-[#e2445c]">
-                    {cel?.signal_distribution?.poor ?? 0} Poor
-                  </span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* MODULE 3: DVR & RECORDING SUMMARY */}
-          <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/60">
-                <div className="flex items-center gap-2.5">
-                  <div className="size-8 rounded-xl bg-orange-500/10 text-[#fdab3d] flex items-center justify-center">
-                    <Video className="size-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      DVR & Recording
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      NVR Status, CCTV Cameras & HDD
-                    </p>
-                  </div>
-                </div>
-                <Link
-                  href="/dvr-recording"
-                  className="text-xs font-semibold text-[#0073ea] hover:underline flex items-center gap-0.5"
-                >
-                  Detail <ChevronRight className="size-3.5" />
-                </Link>
-              </div>
-
-              {/* Donut + Legend */}
-              <div className="flex items-center gap-4 py-4">
-                <div className="w-28 h-28 relative shrink-0">
-                  {mounted && (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Tooltip content={<CustomDonutTooltip />} />
-                        <Pie
-                          data={dvrDonutData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={32}
-                          outerRadius={48}
-                          paddingAngle={3}
-                          dataKey="value"
-                        >
-                          {dvrDonutData.map((e, i) => (
-                            <Cell key={`dvr-d-${i}`} fill={e.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-sm font-black text-slate-900 dark:text-white leading-none">
-                      {dvr?.recording_active_pct ?? 0}%
-                    </span>
-                    <span className="text-[9px] text-slate-400 mt-0.5">Rec</span>
-                  </div>
-                </div>
-
-                <div className="flex-1 space-y-1.5 text-xs">
-                  {[
-                    {
-                      label: "Recording Active",
-                      val: dvr?.recording_distribution?.recording ?? 0,
-                      dot: "bg-[#00c875]",
-                    },
-                    {
-                      label: "Not Recording",
-                      val: dvr?.recording_distribution?.not_recording ?? 0,
-                      dot: "bg-[#fdab3d]",
-                    },
-                    {
-                      label: "DVR Disconnected",
-                      val: dvr?.recording_distribution?.disconnected ?? 0,
-                      dot: "bg-[#e2445c]",
-                    },
-                    {
-                      label: "Gateway Offline",
-                      val: dvr?.recording_distribution?.offline ?? 0,
-                      dot: "bg-slate-500",
-                    },
-                  ].map((r) => (
-                    <div key={r.label} className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                        <span className={`size-2 rounded-full ${r.dot}`} />
-                        {r.label}
-                      </span>
-                      <span className="font-bold font-mono text-slate-900 dark:text-white">
-                        {r.val}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Key Stats Grid */}
-            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800/60 text-xs">
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">Cameras Live</div>
-                <div className="font-bold text-slate-900 dark:text-white font-mono mt-0.5">
-                  {dvr?.cameras_online ?? 0}/{dvr?.total_cameras ?? 0}{" "}
-                  <span className="text-[#00c875] text-[10px]">
-                    ({dvr?.camera_online_pct ?? 0}%)
-                  </span>
-                </div>
-              </div>
-              <div className="bg-slate-50 dark:bg-slate-900/60 rounded-xl p-2.5">
-                <div className="text-[10px] text-slate-400">HDD Storage</div>
-                <div className="font-bold text-slate-900 dark:text-white font-mono mt-0.5">
-                  {dvr?.used_storage_tb ?? 0}/{dvr?.total_storage_tb ?? 0} TB
-                </div>
-              </div>
-              <div className="col-span-2 bg-slate-50 dark:bg-slate-900/60 rounded-xl px-2.5 py-2 flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400">
-                  DVR Connection ({dvr?.top_brand ?? "-"})
-                </span>
-                <span className="font-bold font-mono">
-                  <span className="text-[#00c875]">
-                    {dvr?.dvr_connected ?? 0} Connected
-                  </span>
-                  {" • "}
-                  <span className="text-rose-500">
-                    {dvr?.dvr_disconnected ?? 0} Down
-                  </span>
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ========================================================= */}
-        {/* 3. SUBSYSTEM AVAILABILITY CHART + CLIENT FLEET SUMMARY    */}
-        {/* ========================================================= */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-          {/* Left (7 cols): Subsystem Health Comparison Bar Chart */}
-          <div className="lg:col-span-7 bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/70">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Activity className="size-4 text-[#0073ea]" />
-                  Fleet Availability by Subsystem (%)
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Real-time operational health percentage across all 6 core components
-                </p>
-              </div>
-              <span className="text-[10px] font-mono text-slate-400">
-                Updated: {overview?.updated_at || "-"}
-              </span>
-            </div>
-
-            <div className="h-56 w-full pt-4">
-              {mounted && (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={subsystemComparison}
-                    margin={{ top: 10, right: 16, left: -18, bottom: 0 }}
-                    barSize={32}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke="#475569"
-                      strokeOpacity={0.2}
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="name"
-                      tick={{ fontSize: 11, fill: "#94a3b8" }}
-                      axisLine={{ stroke: "#475569", strokeOpacity: 0.4 }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      domain={[0, 100]}
-                      ticks={[0, 25, 50, 75, 100]}
-                      tick={{ fontSize: 10, fill: "#94a3b8" }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) => `${v}%`}
-                    />
-                    <Tooltip content={<CustomBarTooltip />} />
-                    <Bar dataKey="healthy_pct" radius={[6, 6, 0, 0]}>
-                      {subsystemComparison.map((entry, idx) => (
-                        <Cell
-                          key={`sub-${idx}`}
-                          fill={
-                            entry.healthy_pct >= 95
-                              ? "#00c875"
-                              : entry.healthy_pct >= 80
-                                ? "#fdab3d"
-                                : "#e2445c"
-                          }
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </div>
-
-          {/* Right (5 cols): Client Summary & Hardware Split */}
-          <div className="lg:col-span-5 bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/70">
-                <div className="flex items-center gap-2">
-                  <Building2 className="size-4 text-[#0073ea]" />
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Summary per Client & Hardware
-                    </h3>
-                    <p className="text-[11px] text-slate-400">
-                      Device uptime, SIM & recording status grouped by client
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto mt-3">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="text-[10px] uppercase text-slate-400 border-b border-slate-100 dark:border-slate-800/60">
-                      <th className="py-1.5 pr-2">Client</th>
-                      <th className="py-1.5 px-2 text-center">Units</th>
-                      <th className="py-1.5 px-2 text-center">Online</th>
-                      <th className="py-1.5 px-2 text-center">Offline</th>
-                      <th className="py-1.5 px-2 text-center">Rec</th>
-                      <th className="py-1.5 pl-2 text-right">Uptime</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                    {clientsSummary.slice(0, 4).map((c) => (
-                      <tr key={c.name} className="text-[11px]">
-                        <td className="py-2 pr-2 font-bold text-slate-900 dark:text-white truncate max-w-[110px]">
-                          {c.name}
-                        </td>
-                        <td className="py-2 px-2 text-center font-mono">
-                          {c.total}
-                        </td>
-                        <td className="py-2 px-2 text-center font-mono font-semibold text-[#00c875]">
-                          {c.online}
-                        </td>
-                        <td className="py-2 px-2 text-center font-mono font-semibold text-rose-500">
-                          {c.offline}
-                        </td>
-                        <td className="py-2 px-2 text-center font-mono text-slate-600 dark:text-slate-300">
-                          {c.recording_active}
-                        </td>
-                        <td className="py-2 pl-2 text-right font-mono font-bold text-[#00c875]">
-                          {c.uptime_pct}%
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* SmartBox Black vs White Breakdown */}
-            <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/60 grid grid-cols-2 gap-2.5 text-xs">
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    SmartBox Black
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    <span className="text-[#00c875]">
-                      {fleet?.smartbox_hitam.online ?? 0} On
-                    </span>{" "}
-                    •{" "}
-                    <span className="text-rose-500">
-                      {fleet?.smartbox_hitam.offline ?? 0} Off
-                    </span>
-                  </div>
-                </div>
-                <span className="text-base font-black text-[#0073ea]">
-                  {fleet?.smartbox_hitam.total ?? 0}
-                </span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
-                <div>
-                  <div className="font-bold text-slate-900 dark:text-white">
-                    SmartBox White
-                  </div>
-                  <div className="text-[10px] text-slate-400">
-                    <span className="text-[#00c875]">
-                      {fleet?.smartbox_putih.online ?? 0} On
-                    </span>{" "}
-                    •{" "}
-                    <span className="text-rose-500">
-                      {fleet?.smartbox_putih.offline ?? 0} Off
-                    </span>
-                  </div>
-                </div>
-                <span className="text-base font-black text-slate-700 dark:text-slate-200">
-                  {fleet?.smartbox_putih.total ?? 0}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ========================================================= */}
-        {/* 5. REPORTS QUICK SUMMARY STRIP (4 REPORTS)                */}
-        {/* ========================================================= */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           {[
             {
-              title: "Report SLA",
-              sub: "Fleet Compliance & Availability",
-              badge: `${totalGateways} Devices`,
-              href: "/reports/sla",
-              icon: BarChart2,
-              color: "text-[#0073ea] bg-blue-500/10",
+              title: "Total Devices",
+              value: totalGateways,
+              badge: null as string | null,
+              dotClass: "bg-[#0073ea]",
+              badgeClass:
+                "bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border-blue-500/20",
+              accentBorder: "border-l-[#0073ea]",
+              cardTint: "",
+              valueColor: "text-slate-900 dark:text-white",
+              blackVal: fleet?.smartbox_hitam.total ?? 0,
+              whiteVal: fleet?.smartbox_putih.total ?? 0,
+              subNumColor: "text-slate-900 dark:text-white",
+              hoverBorder: "hover:border-blue-500/40",
+              href: null as string | null,
             },
             {
-              title: "Report Health",
-              sub: "CPU, RAM, Storage & Temp",
-              badge: `CPU Avg ${sys?.cpu_avg ?? 0}%`,
-              href: "/reports/health",
-              icon: Cpu,
-              color: "text-[#00c875] bg-emerald-500/10",
+              title: "Device Online",
+              value: onlineCount,
+              badge: `${onlinePct}%`,
+              dotClass: "bg-[#00c875] animate-pulse",
+              badgeClass:
+                "bg-emerald-500/15 text-[#00a862] dark:text-[#00c875] border-emerald-500/25",
+              accentBorder: "border-l-[#00c875]",
+              cardTint: "bg-gradient-to-r from-emerald-500/[0.04] to-transparent",
+              valueColor: "text-[#00a862] dark:text-[#00c875]",
+              blackVal: fleet?.smartbox_hitam.online ?? 0,
+              whiteVal: fleet?.smartbox_putih.online ?? 0,
+              subNumColor: "text-[#00a862] dark:text-[#00c875]",
+              hoverBorder: "hover:border-emerald-500/50",
+              href: "/system-health?status=Online",
             },
             {
-              title: "Report Cellular",
-              sub: "Modem, SIM & RSRP Signal",
-              badge: `${cel?.sim_ready ?? 0} SIM Ready`,
-              href: "/reports/cellular",
-              icon: Radio,
-              color: "text-[#00d2ff] bg-cyan-500/10",
+              title: "Device Offline",
+              value: offlineCount,
+              badge:
+                totalGateways > 0
+                  ? `${((offlineCount / totalGateways) * 100).toFixed(1)}%`
+                  : "0%",
+              dotClass: "bg-[#e2445c]",
+              badgeClass:
+                "bg-rose-500/15 text-[#e2445c] border-rose-500/25",
+              accentBorder: "border-l-[#e2445c]",
+              cardTint: "bg-gradient-to-r from-rose-500/[0.04] to-transparent",
+              valueColor: "text-[#e2445c]",
+              blackVal: fleet?.smartbox_hitam.offline ?? 0,
+              whiteVal: fleet?.smartbox_putih.offline ?? 0,
+              subNumColor: "text-[#e2445c]",
+              hoverBorder: "hover:border-rose-500/50",
+              href: null as string | null,
+              onClick: () => openDetailModal("offline", "Offline Devices Detail"),
             },
-            {
-              title: "Report DVR",
-              sub: "NVR, Cameras & HDD Usage",
-              badge: `${dvr?.cameras_online ?? 0}/${dvr?.total_cameras ?? 0} Cam`,
-              href: "/reports/dvr",
-              icon: HardDrive,
-              color: "text-[#fdab3d] bg-orange-500/10",
-            },
-          ].map((rep) => {
-            const Icon = rep.icon;
-            return (
-              <Link
-                key={rep.href}
-                href={rep.href}
-                className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 hover:border-[#0073ea]/60 rounded-2xl p-4 shadow-xs flex items-center justify-between gap-3 transition-all group"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`size-9 rounded-xl flex items-center justify-center shrink-0 ${rep.color}`}
-                  >
-                    <Icon className="size-4" />
+          ].map((card) => {
+            const inner = (
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={`size-2 rounded-full shrink-0 ${card.dotClass}`} />
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                      {card.title}
+                    </span>
+                    {card.badge && (
+                      <span
+                        className={`text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-md border shrink-0 ${card.badgeClass}`}
+                      >
+                        {card.badge}
+                      </span>
+                    )}
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white group-hover:text-[#0073ea] transition-colors">
-                      {rep.title}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {rep.sub}
-                    </div>
-                    <div className="text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 mt-0.5">
-                      {rep.badge}
-                    </div>
+                  <div
+                    className={`text-3xl font-black tracking-tight mt-1.5 leading-none font-mono tabular-nums ${card.valueColor}`}
+                  >
+                    {card.value.toLocaleString()}
                   </div>
                 </div>
-                <ChevronRight className="size-4 text-slate-400 group-hover:text-[#0073ea] group-hover:translate-x-0.5 transition-all shrink-0" />
+
+                <div className="pl-3.5 border-l border-slate-200/80 dark:border-slate-800 space-y-1.5 shrink-0 min-w-[136px]">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-semibold">
+                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                        <SmartBoxIllustration isWhite={false} className="w-5 h-auto" />
+                      </span>
+                      <span>Black</span>
+                    </span>
+                    <strong className={`text-base font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                      {card.blackVal.toLocaleString()}
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-semibold">
+                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                        <SmartBoxIllustration isWhite={true} className="w-5 h-auto" />
+                      </span>
+                      <span>White</span>
+                    </span>
+                    <strong className={`text-base font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                      {card.whiteVal.toLocaleString()}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            );
+
+            const baseClass = `bg-white dark:bg-[#0a1224] ${card.cardTint} border border-slate-200 dark:border-slate-800/90 border-l-4 ${card.accentBorder} ${card.hoverBorder} rounded-2xl px-4 py-3.5 shadow-xs transition-all`;
+
+            if ("onClick" in card && card.onClick) {
+              return (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={card.onClick}
+                  className={`${baseClass} w-full text-left cursor-pointer`}
+                >
+                  {inner}
+                </button>
+              );
+            }
+
+            return card.href ? (
+              <Link key={card.title} href={card.href} className={`${baseClass} block cursor-pointer`}>
+                {inner}
               </Link>
+            ) : (
+              <div key={card.title} className={baseClass}>
+                {inner}
+              </div>
             );
           })}
         </div>
+
+        {/* ========================================================= */}
+        {/* 2. 3 MODULE SUMMARY CARDS (ONLINE DEVICES BREAKDOWN)      */}
+        {/* ========================================================= */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <ModuleSummaryCard
+            title="System Health"
+            subtitle="CPU, RAM, Temp, Storage & Power"
+            icon={<Cpu className="size-4" />}
+            iconClass="bg-emerald-500/10 text-[#00c875]"
+            detailHref="/system-health"
+            headlinePct={sysHealthyPct}
+            headlineLabel="Healthy"
+            totalDevices={onlineCount}
+            fleetTotal={totalGateways}
+            offlineCount={offlineCount}
+            totalLabel="online"
+            onSelectCategory={openDetailModal}
+            rows={[
+              {
+                label: "Healthy",
+                val: sysHealthyCount,
+                black: sys?.variant_breakdown?.healthy?.black ?? 0,
+                white: sys?.variant_breakdown?.healthy?.white ?? 0,
+                dotColor: "bg-[#00c875]",
+                barColor: "#00c875",
+                valClass: "text-[#00c875]",
+                category: null,
+              },
+              {
+                label: "Hardware Issue",
+                val: sys?.health_distribution?.warning ?? 0,
+                black: sys?.variant_breakdown?.issue?.black ?? 0,
+                white: sys?.variant_breakdown?.issue?.white ?? 0,
+                dotColor: "bg-[#fdab3d]",
+                barColor: "#fdab3d",
+                valClass: "text-[#fdab3d]",
+                category: "hardware_issue",
+                modalTitle: "System Health — Hardware Issues",
+              },
+            ]}
+          />
+
+          <ModuleSummaryCard
+            title="Cellular Connectivity"
+            subtitle="Device ↔ Modem ↔ Cellular"
+            icon={<Radio className="size-4" />}
+            iconClass="bg-cyan-500/10 text-[#00d2ff]"
+            detailHref="/cellular"
+            headlinePct={celConnectedPct}
+            headlineLabel="Connected"
+            totalDevices={onlineCount}
+            fleetTotal={totalGateways}
+            offlineCount={offlineCount}
+            totalLabel="online"
+            onSelectCategory={openDetailModal}
+            rows={[
+              {
+                label: "Connected",
+                val: celConnectedCount,
+                black: cel?.variant_breakdown?.connected?.black ?? 0,
+                white: cel?.variant_breakdown?.connected?.white ?? 0,
+                dotColor: "bg-[#00d2ff]",
+                barColor: "#00d2ff",
+                valClass: "text-[#00a862] dark:text-[#00c875]",
+                category: null,
+              },
+              {
+                label: "Modem / Cellular Issue",
+                val:
+                  (cel?.connection_distribution?.sim_issue ?? 0) +
+                  (cel?.connection_distribution?.modem_disconnected ?? 0),
+                black:
+                  (cel?.variant_breakdown?.sim_issue?.black ?? 0) +
+                  (cel?.variant_breakdown?.modem_disconnected?.black ?? 0),
+                white:
+                  (cel?.variant_breakdown?.sim_issue?.white ?? 0) +
+                  (cel?.variant_breakdown?.modem_disconnected?.white ?? 0),
+                dotColor: "bg-[#e2445c]",
+                barColor: "#e2445c",
+                valClass: "text-[#e2445c]",
+                category: "cellular_issue",
+                modalTitle: "Cellular — Modem / Cellular Issue",
+              },
+            ]}
+          />
+
+          <ModuleSummaryCard
+            title="DVR & Recording"
+            subtitle="Device ↔ DVR ↔ Recording"
+            icon={<Video className="size-4" />}
+            iconClass="bg-orange-500/10 text-[#fdab3d]"
+            detailHref="/dvr-recording"
+            headlinePct={dvrRecordingPct}
+            headlineLabel="Recording Active"
+            totalDevices={onlineCount}
+            fleetTotal={totalGateways}
+            offlineCount={offlineCount}
+            totalLabel="online"
+            onSelectCategory={openDetailModal}
+            rows={[
+              {
+                label: "Recording Active",
+                val: dvrRecordingCount,
+                black: dvr?.variant_breakdown?.recording?.black ?? 0,
+                white: dvr?.variant_breakdown?.recording?.white ?? 0,
+                dotColor: "bg-[#00c875]",
+                barColor: "#00c875",
+                valClass: "text-[#00c875]",
+                category: null,
+              },
+              {
+                label: "Not Recording",
+                val: dvr?.recording_distribution?.not_recording ?? 0,
+                black: dvr?.variant_breakdown?.not_recording?.black ?? 0,
+                white: dvr?.variant_breakdown?.not_recording?.white ?? 0,
+                dotColor: "bg-[#fdab3d]",
+                barColor: "#fdab3d",
+                valClass: "text-[#fdab3d]",
+                category: "dvr_not_recording",
+                modalTitle: "DVR — Not Recording Devices",
+              },
+              {
+                label: "DVR Disconnected",
+                val: dvr?.recording_distribution?.disconnected ?? 0,
+                black: dvr?.variant_breakdown?.disconnected?.black ?? 0,
+                white: dvr?.variant_breakdown?.disconnected?.white ?? 0,
+                dotColor: "bg-[#e2445c]",
+                barColor: "#e2445c",
+                valClass: "text-[#e2445c]",
+                category: "dvr_disconnected",
+                modalTitle: "DVR — Disconnected Devices",
+              },
+            ]}
+          />
+        </div>
+
+        {/* ========================================================= */}
+        {/* 3. SUMMARY PER CLIENT (CLEAN TABULAR LAYOUT)              */}
+        {/* ========================================================= */}
+        <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs">
+          <div className="flex items-center justify-between pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="size-9 rounded-xl bg-blue-500/10 text-[#0073ea] flex items-center justify-center">
+                <Building2 className="size-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Summary Client
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Device, cellular, and recording breakdown ({clientsSummary.length} clients)
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                {/* Row 1: Color-Coded Module Group Headers */}
+                <tr className="text-[10px] font-bold uppercase tracking-wider">
+                  <th
+                    rowSpan={2}
+                    className="py-2.5 px-4 text-left bg-slate-100 dark:bg-[#0e1628] text-slate-600 dark:text-slate-300 border-r-2 border-r-slate-300 dark:border-r-slate-700 border-b border-slate-200 dark:border-slate-800 align-middle"
+                  >
+                    Client
+                  </th>
+                  <th
+                    colSpan={3}
+                    className="py-2 px-3 text-center bg-[#edf4ff] dark:bg-[#0c1e3d] text-blue-900 dark:text-blue-200 border-r-2 border-r-blue-300 dark:border-r-blue-700 border-b border-b-blue-200 dark:border-b-blue-800/60"
+                  >
+                    Devices
+                  </th>
+                  <th
+                    colSpan={2}
+                    className="py-2 px-3 text-center bg-[#e6fbf5] dark:bg-[#062422] text-teal-900 dark:text-teal-200 border-r-2 border-r-teal-300 dark:border-r-teal-700 border-b border-b-teal-200 dark:border-b-teal-800/60"
+                  >
+                    System Health
+                  </th>
+                  <th
+                    colSpan={2}
+                    className="py-2 px-3 text-center bg-[#edf0ff] dark:bg-[#12132e] text-indigo-950 dark:text-indigo-200 border-r-2 border-r-indigo-300 dark:border-r-indigo-700 border-b border-b-indigo-200 dark:border-b-indigo-800/60"
+                  >
+                    Cellular
+                  </th>
+                  <th
+                    colSpan={3}
+                    className="py-2 px-3 text-center bg-[#fff8eb] dark:bg-[#261a08] text-amber-950 dark:text-amber-200 border-b border-b-amber-200 dark:border-b-amber-800/60"
+                  >
+                    DVR &amp; Recording
+                  </th>
+                </tr>
+
+                {/* Row 2: Sub-column Headers */}
+                <tr className="text-[10px] font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
+                  <th className="py-2 px-3 text-right bg-blue-50/70 dark:bg-blue-500/[0.07] text-slate-600 dark:text-slate-300">
+                    Total
+                  </th>
+                  <th className="py-2 px-3 text-right bg-blue-50/70 dark:bg-blue-500/[0.07] text-slate-600 dark:text-slate-300">
+                    Online
+                  </th>
+                  <th className="py-2 px-3 text-right bg-blue-50/70 dark:bg-blue-500/[0.07] text-slate-600 dark:text-slate-300 border-r-2 border-r-blue-300 dark:border-r-blue-700">
+                    Offline
+                  </th>
+
+                  <th className="py-2 px-3 text-right bg-teal-50/70 dark:bg-teal-500/[0.07] text-slate-600 dark:text-slate-300">
+                    Healthy
+                  </th>
+                  <th className="py-2 px-3 text-right bg-teal-50/70 dark:bg-teal-500/[0.07] text-slate-600 dark:text-slate-300 border-r-2 border-r-teal-300 dark:border-r-teal-700">
+                    HW Issue
+                  </th>
+
+                  <th className="py-2 px-3 text-right bg-indigo-50/70 dark:bg-indigo-500/[0.07] text-slate-600 dark:text-slate-300">
+                    Connected
+                  </th>
+                  <th className="py-2 px-3 text-right bg-indigo-50/70 dark:bg-indigo-500/[0.07] text-slate-600 dark:text-slate-300 border-r-2 border-r-indigo-300 dark:border-r-indigo-700">
+                    Issue
+                  </th>
+
+                  <th className="py-2 px-3 text-right bg-amber-50/70 dark:bg-amber-500/[0.07] text-slate-600 dark:text-slate-300">
+                    Recording
+                  </th>
+                  <th className="py-2 px-3 text-right bg-amber-50/70 dark:bg-amber-500/[0.07] text-slate-600 dark:text-slate-300">
+                    Not Rec
+                  </th>
+                  <th className="py-2 px-3 text-right bg-amber-50/70 dark:bg-amber-500/[0.07] text-slate-600 dark:text-slate-300">
+                    DVR Down
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/60">
+                {clientsSummary.map((c) => {
+                  const healthNormal = c.health_normal ?? c.online;
+                  const healthIssue = c.health_issue ?? 0;
+                  const simIssue = c.sim_issue ?? Math.max(0, c.online - c.sim_ready);
+                  const dvrNotRec = c.dvr_not_recording ?? 0;
+                  const dvrDisc = c.dvr_disconnected ?? 0;
+
+                  return (
+                    <tr
+                      key={c.name}
+                      className="text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white border-r-2 border-r-slate-300 dark:border-r-slate-700">
+                        {c.name}
+                      </td>
+
+                      {/* Devices */}
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-slate-800 dark:text-slate-100 bg-blue-500/[0.02] dark:bg-blue-500/[0.03]">
+                        {c.total}
+                      </td>
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-blue-500/[0.02] dark:bg-blue-500/[0.03] ${
+                          c.online > 0
+                            ? "text-emerald-600 dark:text-[#00c875]"
+                            : "text-slate-400 dark:text-slate-600"
+                        }`}
+                      >
+                        {c.online}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-blue-500/[0.02] dark:bg-blue-500/[0.03] border-r-2 border-r-blue-300 dark:border-r-blue-700">
+                        {c.offline > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDetailModal("offline", `${c.name} — Offline Devices`, c.name)
+                            }
+                            className="text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/60 hover:decoration-rose-600 underline-offset-4 cursor-pointer"
+                            title={`Click to view ${c.name} offline devices`}
+                          >
+                            {c.offline}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                        )}
+                      </td>
+
+                      {/* System Health */}
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-teal-500/[0.02] dark:bg-teal-500/[0.03] ${
+                          healthNormal > 0
+                            ? "text-emerald-600 dark:text-[#00c875]"
+                            : "text-slate-400 dark:text-slate-600"
+                        }`}
+                      >
+                        {healthNormal}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-teal-500/[0.02] dark:bg-teal-500/[0.03] border-r-2 border-r-teal-300 dark:border-r-teal-700">
+                        {healthIssue > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDetailModal("hardware_issue", `${c.name} — Hardware Issues`, c.name)
+                            }
+                            className="text-amber-600 dark:text-[#fdab3d] underline decoration-amber-400/60 hover:decoration-amber-600 underline-offset-4 cursor-pointer"
+                            title={`Click to view ${c.name} hardware issues`}
+                          >
+                            {healthIssue}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                        )}
+                      </td>
+
+                      {/* Cellular */}
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-indigo-500/[0.02] dark:bg-indigo-500/[0.03] ${
+                          c.sim_ready > 0
+                            ? "text-sky-600 dark:text-[#00d2ff]"
+                            : "text-slate-400 dark:text-slate-600"
+                        }`}
+                      >
+                        {c.sim_ready}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-indigo-500/[0.02] dark:bg-indigo-500/[0.03] border-r-2 border-r-indigo-300 dark:border-r-indigo-700">
+                        {simIssue > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDetailModal("cellular_issue", `${c.name} — Cellular Issue`, c.name)
+                            }
+                            className="text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/60 hover:decoration-rose-600 underline-offset-4 cursor-pointer"
+                            title={`Click to view ${c.name} cellular issues`}
+                          >
+                            {simIssue}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                        )}
+                      </td>
+
+                      {/* DVR & Recording */}
+                      <td
+                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-amber-500/[0.02] dark:bg-amber-500/[0.03] ${
+                          c.recording_active > 0
+                            ? "text-emerald-600 dark:text-[#00c875]"
+                            : "text-slate-400 dark:text-slate-600"
+                        }`}
+                      >
+                        {c.recording_active}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-amber-500/[0.02] dark:bg-amber-500/[0.03]">
+                        {dvrNotRec > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDetailModal("dvr_not_recording", `${c.name} — Not Recording`, c.name)
+                            }
+                            className="text-amber-600 dark:text-[#fdab3d] underline decoration-amber-400/60 hover:decoration-amber-600 underline-offset-4 cursor-pointer"
+                            title={`Click to view ${c.name} not recording devices`}
+                          >
+                            {dvrNotRec}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-amber-500/[0.02] dark:bg-amber-500/[0.03]">
+                        {dvrDisc > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDetailModal("dvr_disconnected", `${c.name} — DVR Disconnected`, c.name)
+                            }
+                            className="text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/60 hover:decoration-rose-600 underline-offset-4 cursor-pointer"
+                            title={`Click to view ${c.name} disconnected DVRs`}
+                          >
+                            {dvrDisc}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
+
+      {/* Unified Issue / Offline Drill-Down Modal */}
+      <OfflineDiagnosticsModal
+        open={detailModal.open}
+        category={detailModal.category}
+        title={detailModal.title}
+        clientFilter={detailModal.client}
+        onClose={() => setDetailModal((prev) => ({ ...prev, open: false }))}
+      />
     </AppLayout>
   );
 }

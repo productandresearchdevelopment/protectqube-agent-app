@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useMemo } from "react";
+import React, { useState, useRef, useMemo, useEffect } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import {
   useHealthReport,
@@ -38,6 +38,16 @@ export default function ReportHealthPage() {
   );
 
   const detailRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("search");
+    if (q && q.trim()) {
+      setFilters((prev) => ({ ...prev, search: q.trim(), page: 1 }));
+      setSelectedGatewayId(q.trim());
+    }
+  }, []);
 
   // Fetch real-time telemetry from Python backend (FastAPI)
   const { data: reportData, isLoading } = useHealthReport(filters);

@@ -78,6 +78,13 @@ export default function SystemHealthPage() {
 
   useEffect(() => {
     setMounted(true);
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const qStatus = params.get("status");
+      if (qStatus && ["Online", "Offline", "Warning", "Critical"].includes(qStatus)) {
+        setStatusFilter(qStatus);
+      }
+    }
   }, []);
 
   // Fetch real-time telemetry from Python backend (FastAPI)
@@ -155,6 +162,21 @@ export default function SystemHealthPage() {
   };
 
   const filters: IFilterConfig[] = [
+    {
+      id: "status",
+      value: statusFilter,
+      onChange: (val) => {
+        setStatusFilter(val);
+        setCurrentPage(1);
+      },
+      options: [
+        { label: "All Statuses", value: "All Statuses" },
+        { label: "Online", value: "Online" },
+        { label: "Healthy", value: "Healthy" },
+        { label: "Hardware Issue", value: "Hardware Issue" },
+        { label: "Offline", value: "Offline" },
+      ],
+    },
     {
       id: "type",
       value: typeFilter,
@@ -262,16 +284,77 @@ export default function SystemHealthPage() {
       cell: (item) => <DeviceTypeBadge type={item.type} />,
     },
     {
+      id: "status",
+      header: "Status",
+      align: "center",
+      sortable: true,
+      defaultSortOrder: "asc",
+      cell: (item) => {
+        const isOnline = item.status === "Online" || item.status === "Healthy";
+        return (
+          <div className="flex flex-col items-center gap-0.5">
+            <StatusBadge
+              status={isOnline ? "Online" : "Offline"}
+              variant={isOnline ? "online" : "offline"}
+            />
+            {!isOnline && item.offline_duration && (
+              <span className="text-[10px] font-mono text-rose-500 dark:text-rose-400">
+                {item.offline_duration} ago
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
       id: "cpu",
       header: "CPU",
       align: "center",
       sortable: true,
       defaultSortOrder: "desc",
       cell: (item) => {
-        if (item.status === "Offline" || typeof item.cpu !== "number") {
+        if (typeof item.cpu !== "number") {
           return <span className="font-mono text-slate-400 font-bold text-[11px]">-</span>;
         }
+        if (item.status === "Offline") {
+          return (
+            <span
+              className="font-mono text-slate-400 dark:text-slate-500 font-semibold text-xs"
+              title="Last recorded CPU before offline"
+            >
+              {item.cpu}%
+            </span>
+          );
+        }
         return <LoadProgressBar percent={item.cpu} />;
+      },
+    },
+    {
+      id: "temp",
+      header: "Temp",
+      align: "center",
+      cell: (item) => {
+        if (typeof item.cpu_temp !== "number") {
+          return <span className="font-mono text-slate-400 font-bold text-[11px]">-</span>;
+        }
+        const tv = Number(item.cpu_temp.toFixed(1));
+        if (item.status === "Offline") {
+          return (
+            <span
+              className="font-mono text-slate-400 dark:text-slate-500 font-semibold text-xs"
+              title="Last recorded temperature before offline"
+            >
+              {tv}°C
+            </span>
+          );
+        }
+        const cls =
+          tv >= 85
+            ? "text-rose-600 dark:text-[#e2445c] font-bold"
+            : tv >= 75
+              ? "text-amber-600 dark:text-[#fdab3d] font-bold"
+              : "text-slate-700 dark:text-slate-200 font-semibold";
+        return <span className={`font-mono text-xs tabular-nums ${cls}`}>{tv}°C</span>;
       },
     },
     {
@@ -281,8 +364,18 @@ export default function SystemHealthPage() {
       sortable: true,
       defaultSortOrder: "desc",
       cell: (item) => {
-        if (item.status === "Offline" || typeof item.ram !== "number") {
+        if (typeof item.ram !== "number") {
           return <span className="font-mono text-slate-400 font-bold text-[11px]">-</span>;
+        }
+        if (item.status === "Offline") {
+          return (
+            <span
+              className="font-mono text-slate-400 dark:text-slate-500 font-semibold text-xs"
+              title="Last recorded RAM before offline"
+            >
+              {item.ram}%
+            </span>
+          );
         }
         return <LoadProgressBar percent={item.ram} />;
       },
@@ -294,8 +387,18 @@ export default function SystemHealthPage() {
       sortable: true,
       defaultSortOrder: "desc",
       cell: (item) => {
-        if (item.status === "Offline" || typeof item.sd_percent !== "number") {
+        if (typeof item.sd_percent !== "number") {
           return <span className="font-mono text-slate-400 font-bold text-[11px]">-</span>;
+        }
+        if (item.status === "Offline") {
+          return (
+            <span
+              className="font-mono text-slate-400 dark:text-slate-500 font-semibold text-xs"
+              title="Last recorded storage before offline"
+            >
+              {item.sd_percent}%
+            </span>
+          );
         }
         return <LoadProgressBar percent={item.sd_percent} />;
       },
@@ -307,12 +410,22 @@ export default function SystemHealthPage() {
       sortable: true,
       defaultSortOrder: "asc",
       cell: (item) => {
-        if (item.status === "Offline" || !item.sd_health || item.sd_health === "-") {
+        if (!item.sd_health || item.sd_health === "-") {
           return <span className="font-mono text-slate-400 font-bold text-[11px]">-</span>;
         }
         const isGood = item.sd_health === "Good" || item.sd_health === "Normal";
         const isWarn = item.sd_health === "Wear" || item.sd_health === "Warning" || item.sd_health === "Caution";
         const statusLabel = isGood ? "Good" : isWarn ? "Warning" : "Critical";
+        if (item.status === "Offline") {
+          return (
+            <span
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70"
+              title="Last recorded storage health before offline"
+            >
+              {statusLabel}
+            </span>
+          );
+        }
         const variant = isGood ? "good" : isWarn ? "warning" : "critical";
         return (
           <StatusBadge
@@ -329,14 +442,24 @@ export default function SystemHealthPage() {
       sortable: true,
       defaultSortOrder: "asc",
       cell: (item) => {
-        if (item.status === "Offline") {
-          return <span className="font-mono text-slate-400 font-bold text-[11px]">-</span>;
-        }
+        const isOffline = item.status === "Offline";
         const isWhite = item.type.includes("Putih") || item.model.includes("210") || item.model.includes("RK3328");
         if (isWhite) {
           const isDischarging = item.is_power_drop || item.power_status === "Discharging" || item.power_source === "BATT";
           const pct = item.battery_percent ?? 100;
           const isFull = pct >= 100 || item.power_status === "Full" || item.power_text?.toLowerCase().includes("100% full");
+
+          if (isOffline) {
+            const lbl = isDischarging ? `Battery (${pct}%)` : isFull ? `Full (${pct}%)` : `Charging (${pct}%)`;
+            return (
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+                title="Last recorded power status before offline"
+              >
+                {lbl}
+              </span>
+            );
+          }
 
           if (isDischarging) {
             return (
@@ -361,47 +484,60 @@ export default function SystemHealthPage() {
             </span>
           );
         } else {
-          // SmartBox Hitam
-          const voltMatch = item.power_text?.match(/([0-9\.]+V)/i);
-          let voltStr = voltMatch ? voltMatch[1] : (item.voltage || "5.10V");
-          const numMatch = voltStr.match(/([0-9\.]+)/);
-          if (numMatch) {
-            const vFloat = parseFloat(numMatch[1]);
-            if (!isNaN(vFloat)) {
-              voltStr = `${vFloat.toFixed(2)}V`;
-            }
-          }
+          // SmartBox Hitam (Raspberry Pi 5V adapter — undervoltage flag triggers < 4.63V)
           const isDrop = item.is_power_drop || item.power_status === "Voltage Drop" || item.power_status === "Pernah Drop";
+          if (isOffline) {
+            return (
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+                title="Last recorded power status before offline"
+              >
+                {isDrop ? "Voltage Drop (< 4.63V)" : "AC Normal (5V)"}
+              </span>
+            );
+          }
           if (isDrop) {
             return (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 whitespace-nowrap">
                 <span className="size-1.5 rounded-full bg-amber-500" />
-                Charging ({voltStr})
+                Voltage Drop (&lt; 4.63V)
               </span>
             );
           }
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 whitespace-nowrap">
-              <span className="size-1.5 rounded-full bg-blue-500" />
-              Charging ({voltStr})
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border border-emerald-500/30 whitespace-nowrap">
+              <span className="size-1.5 rounded-full bg-[#00c875]" />
+              AC Normal (5V)
             </span>
           );
         }
       },
     },
     {
-      id: "status",
-      header: "Status",
-      align: "center",
-      sortable: true,
-      defaultSortOrder: "asc",
+      id: "condition",
+      header: "Condition / Cause",
+      align: "left",
+      className: "min-w-[175px]",
       cell: (item) => {
         const isOnline = item.status === "Online" || item.status === "Healthy";
+        const lbl = item.condition_label || (isOnline ? "Healthy" : "Last Telemetry Normal");
+        const sev = item.condition_severity || (isOnline ? "ok" : "neutral");
+        const pillClass =
+          sev === "critical"
+            ? "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200 dark:border-rose-500/30"
+            : sev === "warning"
+              ? "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-[#fdab3d] border-amber-200 dark:border-amber-500/30"
+              : sev === "ok"
+                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200 dark:border-emerald-500/30"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700";
+
         return (
-          <StatusBadge
-            status={isOnline ? "Online" : "Offline"}
-            variant={isOnline ? "online" : "offline"}
-          />
+          <span
+            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${pillClass}`}
+            title={item.condition_desc || lbl}
+          >
+            {lbl}
+          </span>
         );
       },
     },
@@ -444,9 +580,9 @@ export default function SystemHealthPage() {
       <div className="w-full flex-1 flex flex-col min-h-0 space-y-3.5 font-sans transition-colors pb-2">
 
         {/* 2. Top Summary Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 pt-1 pb-0.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 pt-1 pb-0.5">
           <SummaryCard
-            title="Total Gateway"
+            title="Total Devices"
             value={summary ? summary.total_gateways : 0}
             icon={Server}
             color="blue"
@@ -454,13 +590,22 @@ export default function SystemHealthPage() {
             active={statusFilter === "All Statuses"}
           />
           <SummaryCard
-            title="Online"
-            value={summary ? (summary.online ?? 0) : 0}
+            title="Healthy"
+            value={summary ? (summary.healthy ?? 0) : 0}
             icon={Check}
             color="emerald"
-            percentage={summary ? `${summary.online_percent ?? 0}%` : "0%"}
-            onClick={() => handleCardFilter("Online")}
-            active={statusFilter === "Online"}
+            percentage={summary ? `${summary.healthy_percent ?? 0}%` : "0%"}
+            onClick={() => handleCardFilter("Healthy")}
+            active={statusFilter === "Healthy"}
+          />
+          <SummaryCard
+            title="Hardware Issue"
+            value={summary ? (summary.hardware_issue ?? summary.warning ?? 0) : 0}
+            icon={AlertTriangle}
+            color="amber"
+            percentage={summary ? `${summary.hardware_issue_percent ?? summary.warning_percent ?? 0}%` : "0%"}
+            onClick={() => handleCardFilter("Hardware Issue")}
+            active={statusFilter === "Hardware Issue"}
           />
           <SummaryCard
             title="Offline"
@@ -473,7 +618,6 @@ export default function SystemHealthPage() {
           />
           <SummaryCard
             title="SmartBox Black"
-            sublabel="(Raspberry Pi 3B+)"
             value={hitamTotal}
             deviceType="hitam"
             color="slate"
@@ -487,7 +631,6 @@ export default function SystemHealthPage() {
           />
           <SummaryCard
             title="SmartBox White"
-            sublabel="(Rockchip RK3328)"
             value={putihTotal}
             deviceType="putih"
             color="slate"
@@ -500,36 +643,6 @@ export default function SystemHealthPage() {
             }}
           />
         </div>
-
-        {/* Status / Type Filter Indicator */}
-        {(statusFilter !== "All Statuses" || typeFilter !== "All Types") && (
-          <div className="flex items-center justify-between bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/40 px-3.5 py-2 rounded-xl text-xs shrink-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-slate-500 dark:text-slate-400">Filtering table by:</span>
-              {statusFilter !== "All Statuses" && (
-                <span className="font-bold text-blue-600 dark:text-blue-400 bg-blue-100 dark:bg-blue-900/50 px-2.5 py-0.5 rounded-full">
-                  Status: {statusFilter}
-                </span>
-              )}
-              {typeFilter !== "All Types" && (
-                <span className="font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-100 dark:bg-indigo-900/50 px-2.5 py-0.5 rounded-full">
-                  Type: {typeFilter}
-                </span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setStatusFilter("All Statuses");
-                setTypeFilter("All Types");
-                setCurrentPage(1);
-              }}
-              className="text-blue-500 hover:underline font-semibold cursor-pointer"
-            >
-              Reset Filter (Show All)
-            </button>
-          </div>
-        )}
 
         {/* 3. Filterable & Paginated Daftar Gateway Table (Full Viewport Height) */}
         <DataTable

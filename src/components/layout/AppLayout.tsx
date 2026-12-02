@@ -23,6 +23,7 @@ import {
   Boxes,
   Bell,
   SlidersHorizontal,
+  Sparkles,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useAuthUser } from "@/hooks/useAuthUser";
@@ -51,6 +52,13 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
   const [reportOpen, setReportOpen] = useState(true);
+  const [predictiveOpen, setPredictiveOpen] = useState(true);
+
+  const canSeePredictive =
+    haveRoute("/predictive") ||
+    haveRoute("/predictive/system-health") ||
+    haveRoute("/predictive/cellular") ||
+    haveRoute("/predictive/dvr-recording");
 
   const canSeeReports =
     haveRoute("/reports") ||
@@ -82,6 +90,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   useEffect(() => {
     if (pathname.startsWith("/reports")) {
       setReportOpen(true);
+    }
+    if (pathname.startsWith("/predictive")) {
+      setPredictiveOpen(true);
     }
     setMobileOpen(false);
   }, [pathname]);
@@ -202,6 +213,104 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               <BarChart3 className="size-5 shrink-0" />
               {!isCollapsed && <span>Analytics</span>}
             </Link>
+          )}
+
+          {canSeePredictive && (
+            <div className="pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (isCollapsed) {
+                    setDesktopCollapsed(false);
+                    setPredictiveOpen(true);
+                  } else {
+                    setPredictiveOpen((prev) => !prev);
+                  }
+                }}
+                title="Predictive"
+                className={`w-full flex items-center ${
+                  isCollapsed
+                    ? "justify-center px-2 py-2.5"
+                    : "justify-between px-3.5 py-2.5"
+                } text-sm font-medium rounded-xl transition-all text-left outline-none cursor-pointer ${
+                  pathname.startsWith("/predictive") && (!predictiveOpen || isCollapsed)
+                    ? "bg-[#0073ea] text-white font-semibold shadow-md shadow-blue-500/25"
+                    : "text-slate-200 hover:text-white hover:bg-white/10"
+                }`}
+              >
+                <div
+                  className={`flex items-center ${
+                    isCollapsed ? "justify-center" : "gap-3"
+                  } min-w-0`}
+                >
+                  <Sparkles className="size-5 shrink-0" />
+                  {!isCollapsed && <span className="truncate">Predictive</span>}
+                </div>
+                {!isCollapsed && (
+                  <ChevronDown
+                    className={`size-4 shrink-0 transition-transform duration-200 ${
+                      predictiveOpen ? "rotate-180 text-white" : "text-slate-300"
+                    }`}
+                  />
+                )}
+              </button>
+
+              <AnimatePresence initial={false}>
+                {predictiveOpen && !isCollapsed && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2, ease: "easeInOut" }}
+                    className="overflow-hidden"
+                  >
+                    <div className="relative mt-1 ml-5.5 flex flex-col gap-1 border-l border-white/20 pl-3.5 py-1">
+                      {haveRoute("/predictive/system-health") && (
+                        <Link
+                          href="/predictive/system-health"
+                          className={`flex items-center gap-2.5 text-xs font-medium rounded-lg px-3 py-2 transition-all ${
+                            pathname === "/predictive/system-health"
+                              ? "bg-[#0073ea] text-white font-semibold shadow-sm"
+                              : "text-slate-200 hover:text-white hover:bg-white/10"
+                          }`}
+                        >
+                          <Cog className="size-4 shrink-0" />
+                          <span className="truncate">System Health</span>
+                        </Link>
+                      )}
+
+                      {haveRoute("/predictive/cellular") && (
+                        <Link
+                          href="/predictive/cellular"
+                          className={`flex items-center gap-2.5 text-xs font-medium rounded-lg px-3 py-2 transition-all ${
+                            pathname === "/predictive/cellular"
+                              ? "bg-[#0073ea] text-white font-semibold shadow-sm"
+                              : "text-slate-200 hover:text-white hover:bg-white/10"
+                          }`}
+                        >
+                          <Radio className="size-4 shrink-0" />
+                          <span className="truncate">Cellular</span>
+                        </Link>
+                      )}
+
+                      {haveRoute("/predictive/dvr-recording") && (
+                        <Link
+                          href="/predictive/dvr-recording"
+                          className={`flex items-center gap-2.5 text-xs font-medium rounded-lg px-3 py-2 transition-all ${
+                            pathname === "/predictive/dvr-recording"
+                              ? "bg-[#0073ea] text-white font-semibold shadow-sm"
+                              : "text-slate-200 hover:text-white hover:bg-white/10"
+                          }`}
+                        >
+                          <Video className="size-4 shrink-0" />
+                          <span className="truncate">DVR & Recording</span>
+                        </Link>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           )}
 
           {canSeeReports && (

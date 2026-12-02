@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -12,10 +12,12 @@ import {
 	FileText,
 	ChevronLeft,
 	ChevronRight,
+	ChevronDown,
 	Boxes,
 	Bell,
 	LogOut,
 	BarChart3,
+	Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuthUser } from '@/hooks/useAuthUser';
@@ -35,12 +37,45 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse, m
 	const pathname = usePathname();
 	const router = useRouter();
 	const { user, haveRoute } = useAuthUser();
+	const [predictiveOpen, setPredictiveOpen] = useState<boolean>(pathname.startsWith('/predictive'));
+
+	useEffect(() => {
+		if (pathname.startsWith('/predictive')) {
+			setPredictiveOpen(true);
+		}
+	}, [pathname]);
 
 	const handleLogout = () => {
 		removeToken();
 		toast.info('You have logged out.');
 		router.push('/auth/login');
 	};
+
+	const predictiveSubItems = [
+		{
+			name: 'System Health',
+			moduleName: 'Predictive System Health',
+			href: '/predictive/system-health',
+			icon: Cpu,
+		},
+		{
+			name: 'Cellular',
+			moduleName: 'Predictive Cellular',
+			href: '/predictive/cellular',
+			icon: Radio,
+		},
+		{
+			name: 'DVR & Recording',
+			moduleName: 'Predictive DVR',
+			href: '/predictive/dvr-recording',
+			icon: Video,
+		},
+	];
+
+	const visiblePredictiveSubs = predictiveSubItems.filter(
+		(sub) => haveRoute(sub.href) || haveRoute(sub.moduleName),
+	);
+	const showPredictiveMenu = (haveRoute('/predictive') || haveRoute('Predictive')) && visiblePredictiveSubs.length > 0;
 
 	const navItems = [
 		{
@@ -95,6 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse, m
 	];
 
 	const visibleNavItems = navItems.filter((item) => haveRoute(item.href) || haveRoute(item.name));
+	const prePredictiveItems = visibleNavItems.filter((i) => !['/reports', '/configuration'].includes(i.href));
+	const postPredictiveItems = visibleNavItems.filter((i) => ['/reports', '/configuration'].includes(i.href));
 
 	return (
 		<>
@@ -141,7 +178,108 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, onToggleCollapse, m
 						)}
 
 						<nav className='px-2 space-y-1 mt-1'>
-							{visibleNavItems.map((item) => {
+							{prePredictiveItems.map((item) => {
+								const isActive = pathname === item.href;
+								const Icon = item.icon;
+
+								return (
+									<Link
+										key={item.href}
+										href={item.href}
+										className={cn(
+											'flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all group',
+											isActive
+												? 'bg-[#0073ea] text-white shadow-md shadow-blue-500/20'
+												: 'text-slate-300 hover:bg-white/10 hover:text-white',
+										)}
+										title={collapsed ? item.name : undefined}
+									>
+										<Icon className='w-4 h-4 shrink-0 text-slate-200 group-hover:scale-110 transition-transform' />
+										{!collapsed && (
+											<div className='flex items-center justify-between flex-1 min-w-0'>
+												<span className='truncate'>{item.name}</span>
+												{item.badge && (
+													<span
+														className={cn(
+															'text-[10px] px-1.5 py-0.5 rounded-full font-bold text-white shadow-sm shrink-0',
+															item.badgeColor,
+														)}
+													>
+														{item.badge}
+													</span>
+												)}
+											</div>
+										)}
+									</Link>
+								);
+							})}
+
+							{/* Collapsible Predictive Maintenance Group (RBAC Controlled) */}
+							{showPredictiveMenu && (
+								<div className='space-y-1'>
+									<button
+										type='button'
+										onClick={() => {
+											if (collapsed) {
+												router.push(visiblePredictiveSubs[0].href);
+											} else {
+												setPredictiveOpen((prev) => !prev);
+											}
+										}}
+										className={cn(
+											'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold transition-all group',
+											pathname.startsWith('/predictive')
+												? 'bg-[#0073ea]/25 text-white border border-[#3894ff]/40'
+												: 'text-slate-300 hover:bg-white/10 hover:text-white',
+										)}
+										title={collapsed ? 'Predictive (AI ML)' : undefined}
+									>
+										<Sparkles className='w-4 h-4 shrink-0 text-sky-300 group-hover:scale-110 transition-transform' />
+										{!collapsed && (
+											<div className='flex items-center justify-between flex-1 min-w-0'>
+												<span className='truncate'>Predictive</span>
+												<div className='flex items-center gap-1.5 shrink-0'>
+													<span className='text-[10px] px-1.5 py-0.5 rounded-full font-bold text-white bg-sky-500 shadow-sm'>
+														AI ML
+													</span>
+													<ChevronDown
+														className={cn(
+															'w-3.5 h-3.5 text-slate-300 transition-transform duration-200',
+															predictiveOpen ? 'rotate-180' : '',
+														)}
+													/>
+												</div>
+											</div>
+										)}
+									</button>
+
+									{!collapsed && predictiveOpen && (
+										<div className='pl-4 space-y-0.5 border-l border-white/10 ml-4'>
+											{visiblePredictiveSubs.map((sub) => {
+												const isSubActive = pathname === sub.href;
+												const SubIcon = sub.icon;
+												return (
+													<Link
+														key={sub.href}
+														href={sub.href}
+														className={cn(
+															'flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-all',
+															isSubActive
+																? 'bg-[#0073ea] text-white shadow-sm shadow-blue-500/20 font-semibold'
+																: 'text-slate-300 hover:bg-white/10 hover:text-white',
+														)}
+													>
+														<SubIcon className='w-3.5 h-3.5 shrink-0' />
+														<span className='truncate'>{sub.name}</span>
+													</Link>
+												);
+											})}
+										</div>
+									)}
+								</div>
+							)}
+
+							{postPredictiveItems.map((item) => {
 								const isActive = pathname === item.href;
 								const Icon = item.icon;
 
