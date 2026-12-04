@@ -809,7 +809,7 @@ export default function AnalyticsPage() {
                     <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      placeholder="Cari Gateway, Lokasi, Cause..."
+                      placeholder="Cari Device, Lokasi, Cause..."
                       value={search}
                       onChange={(e) => {
                         setSearch(e.target.value);
@@ -882,7 +882,7 @@ export default function AnalyticsPage() {
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
                       <th className="text-left py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("name")}>
-                        <span className="inline-flex items-center gap-1">Gateway / Lokasi <ArrowUpDown className="size-3" /></span>
+                        <span className="inline-flex items-center gap-1">Device / Lokasi <ArrowUpDown className="size-3" /></span>
                       </th>
                       <th className="text-center py-2.5 px-2">Box / Provider</th>
                       <th className="text-center py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("status")}>

@@ -41,7 +41,7 @@ interface FilterHeaderProps {
 export const FilterHeader: React.FC<FilterHeaderProps> = ({
   search,
   onSearchChange,
-  searchPlaceholder = "Search Gateway ID, location...",
+  searchPlaceholder = "Search Device ID, location...",
   filters = [],
   actions,
   timeframe = "Last 24 Hours",

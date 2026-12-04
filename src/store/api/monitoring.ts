@@ -142,10 +142,13 @@ export interface IGatewayItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  last_valid_provider?: string | null;
+  last_valid_rsrp?: string | null;
   condition_label?: string;
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
   hardware_issue?: boolean;
+  cellular_issue?: boolean;
   offline_duration?: string | null;
   cpu_temp?: number | null;
 }
@@ -236,10 +239,16 @@ export interface ICellularSummary {
   total_gateways: number;
   online: number;
   online_percent: number;
+  connected?: number;
+  connected_percent?: number;
+  cellular_issue?: number;
+  cellular_issue_percent?: number;
   offline: number;
   offline_percent: number;
   degraded: number;
   degraded_percent: number;
+  warning?: number;
+  warning_percent?: number;
   smartbox_hitam: {
     name: string;
     model: string;
@@ -305,10 +314,13 @@ export interface ICellularGatewayItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  last_valid_provider?: string | null;
+  last_valid_rsrp?: string | null;
   condition_label?: string;
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
   hardware_issue?: boolean;
+  cellular_issue?: boolean;
   offline_duration?: string | null;
   cpu_temp?: number | null;
 }
@@ -500,10 +512,13 @@ export interface IDVRGatewayItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  last_valid_provider?: string | null;
+  last_valid_rsrp?: string | null;
   condition_label?: string;
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
   hardware_issue?: boolean;
+  cellular_issue?: boolean;
   offline_duration?: string | null;
   cpu_temp?: number | null;
 }
@@ -1449,6 +1464,7 @@ export interface IGatewayDetailData {
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
   hardware_issue?: boolean;
+  cellular_issue?: boolean;
   offline_duration?: string | null;
   last_seen_wib?: string;
   evidence_badges?: Array<{ label: string; tone: string }>;
@@ -1667,10 +1683,38 @@ export interface ICellularGatewayDetailData {
   condition_label?: string;
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
+  cellular_issue?: boolean;
+  vpn_ip?: string | null;
   offline_duration?: string | null;
   last_seen_wib?: string;
   evidence_badges?: Array<{ label: string; tone: string }>;
   recent_logs?: Array<{ time_wib: string; metric: string; message: string; status: string }>;
+  last_cellular_snapshot?: {
+    provider?: string | null;
+    sim_status?: string | null;
+    cpu_modem?: string | null;
+    modem_model?: string | null;
+    signal_rsrp?: string | null;
+    rsrp_num?: number | null;
+    data_status?: string | null;
+    is_quota_empty?: boolean;
+    no_internet_reason?: "quota_empty" | "ppp_down" | "ping_timeout" | null;
+    cellular_ip?: string | null;
+    network_type?: string | null;
+    apn?: string | null;
+    iccid?: string | null;
+    imei?: string | null;
+    quota_main_gb?: number | null;
+    quota_info?: string | null;
+  };
+  last_valid_cellular?: {
+    time_wib: string;
+    date_iso: string;
+    ago: string;
+    rsrp?: number | null;
+    csq?: number | null;
+    provider?: string | null;
+  } | null;
 }
 
 export const fetchCellularGatewayDetail = async (
@@ -1847,6 +1891,7 @@ export interface IDVRGatewayDetailData {
   dvr_model: string;
   has_dvr?: boolean;
   ip_address: string;
+  vpn_ip?: string | null;
   last_update: string;
   status?: string;
   is_offline?: boolean;
@@ -1865,6 +1910,8 @@ export interface IDVRGatewayDetailData {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  last_valid_provider?: string | null;
+  last_valid_rsrp?: string | null;
   condition_label?: string;
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
@@ -2269,6 +2316,11 @@ export interface IOverviewSummaryData {
     online_percent: number;
     warning_percent: number;
     offline_percent: number;
+    offline_by_cause?: {
+      system: number;
+      cellular: number;
+      unknown: number;
+    };
     smartbox_hitam: { total: number; online: number; offline: number };
     smartbox_putih: { total: number; online: number; offline: number };
   };
@@ -2528,10 +2580,13 @@ export interface IOfflineDeviceItem {
   reason?: string;
   reason_desc?: string;
   evidence?: IAIOpsEvidence;
+  last_valid_provider?: string | null;
+  last_valid_rsrp?: string | null;
   condition_label?: string;
   condition_desc?: string;
   condition_severity?: "ok" | "warning" | "critical" | "neutral" | string;
   hardware_issue?: boolean;
+  cellular_issue?: boolean;
   offline_duration?: string | null;
   cpu_temp?: number | null;
 }

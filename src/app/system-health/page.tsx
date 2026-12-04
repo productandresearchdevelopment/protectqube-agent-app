@@ -517,6 +517,8 @@ export default function SystemHealthPage() {
       id: "condition",
       header: "Condition / Cause",
       align: "left",
+      sortable: true,
+      defaultSortOrder: "asc",
       className: "min-w-[175px]",
       cell: (item) => {
         const isOnline = item.status === "Online" || item.status === "Healthy";
@@ -554,7 +556,7 @@ export default function SystemHealthPage() {
             setSearch(val);
             setCurrentPage(1);
           }}
-          searchPlaceholder="Search Gateway ID or Location..."
+          searchPlaceholder="Search Device ID or Location..."
           actions={
             <div className="flex items-center gap-2">
               <ClientFilterDropdown

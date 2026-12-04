@@ -426,7 +426,7 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
               <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Cari Gateway, Lokasi, Cause..."
+                placeholder="Cari Device, Lokasi, Cause..."
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -455,7 +455,7 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
-                <th className="text-left py-2.5 px-2">Gateway / Lokasi</th>
+                <th className="text-left py-2.5 px-2">Device / Lokasi</th>
                 <th className="text-center py-2.5 px-2">Client</th>
                 <th className="text-center py-2.5 px-2">Provider</th>
                 <th className="text-center py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("sla_pct")}>

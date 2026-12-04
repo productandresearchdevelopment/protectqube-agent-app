@@ -3,89 +3,28 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { useDVRDashboard, IDVRGatewayItem } from "@/store/api/monitoring";
-import { formatToWIB } from "@/utils/common";
 import {
   DataTable,
   ColumnDef,
   FilterHeader,
   SummaryCard,
-  ChartCard,
   StatusBadge,
   DeviceTypeBadge,
-  LoadProgressBar,
-  IFilterConfig,
   TypeFilterDropdown,
   ClientFilterDropdown,
 } from "@/components/ui";
 import { DVRDeviceDetailCard } from "@/components/dvr/DVRDeviceDetailCard";
 import {
   Server,
-  Check,
-  CheckCircle2,
-  AlertCircle,
-  AlertTriangle,
   Video,
   HardDrive,
-  Cpu,
-  Disc,
-  MoreHorizontal,
+  AlertTriangle,
+  AlertCircle,
+  CheckCircle2,
+  CircleDot,
 } from "lucide-react";
-import {
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Tooltip,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-} from "recharts";
-
-const CustomDonutTooltip = ({ active, payload }: any) => {
-  if (active && payload && payload.length) {
-    const data = payload[0];
-    return (
-      <div className="bg-slate-900/95 dark:bg-slate-900/95 text-white text-[11px] px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700/80 backdrop-blur-xs font-sans z-50">
-        <div className="flex items-center gap-1.5 font-bold">
-          <span
-            className="size-2 rounded-full"
-            style={{ backgroundColor: data.payload.color || data.payload.fill }}
-          />
-          <span>{data.name}</span>
-        </div>
-        <div className="mt-0.5 text-slate-300 flex justify-between gap-3">
-          <span>Total:</span>
-          <span className="font-semibold text-white">{data.value.toLocaleString()}</span>
-        </div>
-        <div className="text-slate-300 flex justify-between gap-3">
-          <span>Percentage:</span>
-          <span className="font-semibold text-[#00c875]">{data.payload.percent}%</span>
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
-
-const CustomAreaTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-slate-900/95 dark:bg-slate-900/95 text-white text-[11px] px-2.5 py-1.5 rounded-lg shadow-xl border border-slate-700/80 backdrop-blur-xs font-sans z-50">
-        <div className="text-slate-400 font-mono text-[10px] mb-0.5">{label}</div>
-        <div className="flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-[#c084fc]" />
-          <span className="font-medium text-slate-200">Storage Usage:</span>
-          <span className="font-bold text-[#c084fc]">{payload[0].value}%</span>
-        </div>
-      </div>
-    );
-  }
-  return null;
-};
 
 export default function DVRRecordingPage() {
-  const [mounted, setMounted] = useState(false);
   const [search, setSearch] = useState("");
   const [clientFilter, setClientFilter] = useState("All Clients");
   const [typeFilter, setTypeFilter] = useState("All Types");
@@ -93,22 +32,28 @@ export default function DVRRecordingPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sortBy, setSortBy] = useState<string | null>(null);
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc" | null>(null);
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc" | string | null>(null);
   const [selectedGateways, setSelectedGateways] = useState<string[]>([]);
   const [selectedGatewayId, setSelectedGatewayId] = useState<string | null>(null);
 
   const detailRef = useRef<HTMLDivElement>(null);
+  const autoOpenedFromUrlRef = useRef(false);
 
+  // Support `?search=<gateway_id>` deep-link
   useEffect(() => {
-    setMounted(true);
+    if (typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search).get("search");
+    if (q && q.trim()) {
+      setSearch(q.trim());
+      setCurrentPage(1);
+    }
   }, []);
 
-  // Fetch real-time telemetry from Python backend (FastAPI)
   const { data: dashboard } = useDVRDashboard({
     search,
+    client: clientFilter,
     type: typeFilter,
     status: statusFilter,
-    client: clientFilter,
     page: currentPage,
     pageSize,
     sortBy,
@@ -116,26 +61,40 @@ export default function DVRRecordingPage() {
   });
 
   const summary = dashboard?.summary;
-  const charts = dashboard?.charts;
   const gateways = dashboard?.gateways || [];
   const pagination = dashboard?.pagination;
+
+  // Auto-open detail card if arrived via `?search=<id>`
+  useEffect(() => {
+    if (autoOpenedFromUrlRef.current || typeof window === "undefined") return;
+    const q = new URLSearchParams(window.location.search).get("search");
+    if (q && gateways.length > 0) {
+      const exact = gateways.find(
+        (g) => g.id.toLowerCase() === q.trim().toLowerCase()
+      );
+      const target = exact || (gateways.length === 1 ? gateways[0] : null);
+      if (target) {
+        autoOpenedFromUrlRef.current = true;
+        setSelectedGatewayId(target.id);
+        setTimeout(() => {
+          detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 150);
+      }
+    }
+  }, [gateways]);
 
   const clientOptions = useMemo(() => {
     if (dashboard?.client_options && dashboard.client_options.length > 0) {
       return dashboard.client_options;
     }
-    const fromGateways = Array.from(
+    return Array.from(
       new Set(
         gateways
           .map((g) => g.customer || g.client_name)
           .filter((c): c is string => Boolean(c && c !== "-"))
       )
     );
-    if (fromGateways.length > 0) return fromGateways;
-    return ["BCA", "DANAMON"];
   }, [dashboard?.client_options, gateways]);
-
-  const displayedGateways = gateways;
 
   const toggleSelectAll = () => {
     if (selectedGateways.length === gateways.length) {
@@ -154,73 +113,34 @@ export default function DVRRecordingPage() {
   const handleSelectGateway = (gateway: IDVRGatewayItem) => {
     setSelectedGatewayId(gateway.id);
     setTimeout(() => {
-      detailRef.current?.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest",
-      });
+      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }, 120);
   };
 
   const handleCardFilter = (statusVal: string) => {
-    if (statusFilter === statusVal) {
-      setStatusFilter("All Statuses");
-    } else {
-      setStatusFilter(statusVal);
-    }
+    setStatusFilter(statusFilter === statusVal ? "All Statuses" : statusVal);
     setCurrentPage(1);
   };
 
-  const filters: IFilterConfig[] = [
-    {
-      id: "type",
-      value: typeFilter,
-      onChange: (val) => {
-        setTypeFilter(val);
-        setCurrentPage(1);
-      },
-      options: [
-        { label: "All Types", value: "All Types" },
-        { label: "SmartBox Black", value: "SmartBox Hitam" },
-        { label: "SmartBox White", value: "SmartBox Putih" },
-      ],
-    },
-  ];
+  const totalGw = summary?.total_gateways ?? 0;
+  const recActive = summary?.recording_normal ?? 0;
+  const recPct = summary?.recording_normal_percent ?? 0;
+  const dvrIssue = summary?.issue ?? 0;
+  const dvrIssuePct = summary?.issue_percent ?? 0;
+  const offlineCount = summary?.offline ?? 0;
+  const offlinePct = summary?.offline_percent ?? 0;
 
-  // Chart Data
-  const cpuDvrData =
-    charts?.cpu_dvr_comm.slices.map((s) => ({
-      name: s.label,
-      value: s.count,
-      percent: s.percent,
-      color: s.color,
-    })) || [];
-
-  const statusKameraData =
-    charts?.status_kamera.slices.map((s) => ({
-      name: s.label,
-      value: s.count,
-      percent: s.percent,
-      color: s.color,
-    })) || [];
-
-  const recordingStatusData =
-    charts?.recording_status.slices.map((s) => ({
-      name: s.label,
-      value: s.count,
-      percent: s.percent,
-      color: s.color,
-    })) || [];
-
-  const storageTimeline = charts?.storage_usage.timeline || [];
-
+  const totalCams = summary?.total_kamera ?? 0;
   const kameraOnline = summary?.kamera_online ?? 0;
-  const kameraOffline = (summary?.kamera_no_video ?? 0) + (summary?.kamera_offline ?? 0);
+  const kameraOffline =
+    (summary?.kamera_no_video ?? 0) + (summary?.kamera_offline ?? 0);
 
   const storageUsed = summary?.storage_used_tb ?? 0;
   const storageTotal = summary?.total_storage_tb ?? 0;
-  const storagePct = storageTotal > 0 ? Math.round((storageUsed / storageTotal) * 100) : 0;
+  const storagePct =
+    storageTotal > 0 ? Math.round((storageUsed / storageTotal) * 100) : 0;
 
-  // Table Columns
+  // 9 Crisp Surveillance Columns (Tailored to CCTV/NVR operations)
   const columns: ColumnDef<IDVRGatewayItem>[] = [
     {
       id: "location",
@@ -232,7 +152,7 @@ export default function DVRRecordingPage() {
         return (
           <div className="flex items-center gap-1.5">
             <span
-              className="font-semibold text-slate-900 dark:text-white hover:text-[#0073ea] transition-colors truncate block max-w-[180px]"
+              className="font-semibold text-slate-900 dark:text-white truncate block max-w-[180px]"
               title={item.location}
             >
               {item.location}
@@ -251,10 +171,10 @@ export default function DVRRecordingPage() {
       id: "customer",
       header: "Client",
       align: "center",
-      className: "w-[120px] max-w-[120px]",
+      className: "w-[115px] max-w-[115px]",
       cell: (item) => (
         <span
-          className="text-xs text-slate-600 dark:text-slate-400 font-medium truncate block max-w-[110px]"
+          className="text-xs text-slate-600 dark:text-slate-400 font-medium truncate block max-w-[105px]"
           title={item.customer || item.client_name || "-"}
         >
           {item.customer || item.client_name || "-"}
@@ -267,196 +187,196 @@ export default function DVRRecordingPage() {
       cell: (item) => <DeviceTypeBadge type={item.type} />,
     },
     {
-      id: "dvr_model",
-      header: "DVR Model",
-      accessorKey: "dvr_model",
-      cell: (item) => {
-        if (item.has_dvr === false || item.dvr_model === "Not Installed") {
-          return (
-            <span className="font-mono text-slate-400 dark:text-slate-500 text-[11px] italic">
-              Not Installed
-            </span>
-          );
-        }
-        return (
-          <span className="font-mono text-slate-700 dark:text-slate-300 text-[11px]">
-            {item.dvr_model}
-          </span>
-        );
-      },
-    },
-    {
       id: "status",
       header: "Status",
       align: "center",
       sortable: true,
       defaultSortOrder: "asc",
       cell: (item) => {
-        const isOnline = item.status === "Online";
+        const isOffline = (item.status || "").toLowerCase() === "offline";
         return (
-          <StatusBadge
-            status={isOnline ? "Online" : "Offline"}
-            variant={isOnline ? "online" : "offline"}
-          />
+          <div className="flex flex-col items-center gap-0.5">
+            <StatusBadge
+              status={isOffline ? "Offline" : "Online"}
+              variant={isOffline ? "offline" : "online"}
+            />
+            {isOffline && item.offline_duration && (
+              <span className="text-[10px] font-mono text-rose-500 dark:text-rose-400">
+                {item.offline_duration} ago
+              </span>
+            )}
+          </div>
         );
       },
     },
     {
       id: "cpu_dvr",
-      header: "CPU – DVR",
+      header: "DVR Link",
       align: "center",
       sortable: true,
       defaultSortOrder: "asc",
       cell: (item) => {
         if (item.has_dvr === false || item.cpu_dvr === "Not Installed") {
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
-              <span className="size-1.5 rounded-full bg-slate-400" />
-              <span>Not Installed</span>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700 whitespace-nowrap">
+              Not Installed
             </span>
           );
         }
-        const isOffline = item.status === "Offline";
-        const isConnected = !isOffline && item.cpu_dvr === "Connected";
-        const isDegraded = !isOffline && item.cpu_dvr === "Degraded";
-        const label = isOffline ? "Not Connected" : item.cpu_dvr;
+        const isOffline = (item.status || "").toLowerCase() === "offline";
+        if (isOffline) {
+          return (
+            <span
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+              title="Last recorded DVR link status before device offline"
+            >
+              {item.cpu_dvr || "-"}
+            </span>
+          );
+        }
+        const isConnected = item.cpu_dvr === "Connected";
+        const isDegraded = item.cpu_dvr === "Degraded";
         return (
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
               isConnected
-                ? "bg-emerald-50 dark:bg-emerald-500/15 text-[#00c875] border-emerald-200/60 dark:border-emerald-500/25"
+                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200/60 dark:border-emerald-500/25"
                 : isDegraded
-                ? "bg-amber-50 dark:bg-amber-500/15 text-[#fdab3d] border-amber-200/60 dark:border-amber-500/25"
-                : "bg-rose-50 dark:bg-rose-500/15 text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
+                  ? "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-[#fdab3d] border-amber-200/60 dark:border-amber-500/25"
+                  : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
             }`}
           >
             {isConnected ? (
-              <CheckCircle2 className="size-3 text-[#00c875]" />
+              <CheckCircle2 className="size-3 shrink-0" />
             ) : isDegraded ? (
-              <AlertTriangle className="size-3 text-[#fdab3d]" />
+              <AlertTriangle className="size-3 shrink-0" />
             ) : (
-              <AlertCircle className="size-3 text-[#e2445c]" />
+              <AlertCircle className="size-3 shrink-0" />
             )}
-            <span>{label}</span>
+            <span>{isConnected ? "Connected" : isDegraded ? "Degraded" : "Disconnected"}</span>
           </span>
         );
       },
     },
     {
       id: "camera",
-      header: "Camera",
+      header: "Cameras",
       align: "center",
       sortable: true,
       defaultSortOrder: "asc",
       cell: (item) => {
         if (item.has_dvr === false || item.cpu_dvr === "Not Installed") {
+          return <span className="font-mono text-xs text-slate-400">-</span>;
+        }
+        const isOffline = (item.status || "").toLowerCase() === "offline";
+        const hasNums =
+          typeof item.kamera_online === "number" &&
+          typeof item.total_kamera === "number";
+
+        if (isOffline) {
           return (
-            <span className="font-mono font-bold text-[11px] text-slate-400 dark:text-slate-500">
-              No Camera
+            <span
+              className="font-mono text-xs font-medium text-slate-400 dark:text-slate-500"
+              title="Last recorded online cameras before offline"
+            >
+              {hasNums ? `${item.kamera_online} / ${item.total_kamera}` : "-"}
             </span>
           );
         }
-        const isOffline = item.status === "Offline";
+
         const isCpuDvrDown =
           item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
-
-        if (isOffline || typeof item.kamera_online !== "number") {
-          return (
-            <span className="font-mono text-slate-400 font-bold text-[11px]">
-              -
-            </span>
-          );
-        }
-
         if (isCpuDvrDown) {
           return (
-            <span className="font-mono font-bold text-[11px] text-[#e2445c]">
-              0 / {item.total_kamera || 4} Online
+            <span className="font-mono font-bold text-xs text-rose-600 dark:text-[#e2445c]">
+              0 / {item.total_kamera || 4}
             </span>
           );
         }
+        if (!hasNums) {
+          return <span className="font-mono text-xs text-slate-400">-</span>;
+        }
 
-        const isAllUp =
-          item.kamera_online === item.total_kamera && item.total_kamera > 0;
-        const isZero = item.kamera_online === 0;
+        const camOn = item.kamera_online as number;
+        const camTot = item.total_kamera;
+        const isAllUp = camOn === camTot && camTot > 0;
+        const isZero = camOn === 0;
         return (
           <span
-            className={`font-mono font-bold text-[11px] ${
+            className={`font-mono font-bold text-xs ${
               isAllUp
-                ? "text-[#00c875]"
+                ? "text-emerald-600 dark:text-[#00c875]"
                 : isZero
-                ? "text-[#e2445c]"
-                : "text-[#fdab3d]"
+                  ? "text-rose-600 dark:text-[#e2445c]"
+                  : "text-amber-600 dark:text-[#fdab3d]"
             }`}
           >
-            {item.kamera_online} / {item.total_kamera} Online
+            {camOn} / {camTot} Online
           </span>
         );
       },
     },
     {
       id: "recording_status",
-      header: "Recording Status",
+      header: "Recording",
       align: "center",
       sortable: true,
       defaultSortOrder: "asc",
       cell: (item) => {
-        if (item.has_dvr === false || item.cpu_dvr === "Not Installed" || item.recording_status === "N/A") {
-          return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
-              <span>N/A</span>
-            </span>
-          );
+        if (
+          item.has_dvr === false ||
+          item.cpu_dvr === "Not Installed" ||
+          item.recording_status === "N/A"
+        ) {
+          return <span className="font-mono text-xs text-slate-400">N/A</span>;
         }
-        const isOffline = item.status === "Offline";
-        const isCpuDvrDown =
-          item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
+        const isOffline = (item.status || "").toLowerCase() === "offline";
+        const recStr = item.recording_status || "Not Recording";
 
         if (isOffline) {
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border bg-slate-500/10 text-slate-400 dark:text-slate-400 border-slate-500/20">
-              <span className="size-1.5 rounded-full bg-slate-400" />
-              <span>Not Recording</span>
+            <span
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium font-mono bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+              title="Last recorded recording status before offline"
+            >
+              {recStr}
             </span>
           );
         }
 
+        const isCpuDvrDown =
+          item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
         if (isCpuDvrDown) {
           return (
-            <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border bg-rose-50 dark:bg-rose-500/15 text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
-              title="CPU to NVR communication lost - recording halted"
-            >
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200/60 dark:border-rose-500/25 whitespace-nowrap">
               <span className="size-1.5 rounded-full bg-[#e2445c]" />
-              <span>Not Recording</span>
+              Not Recording
             </span>
           );
         }
 
-        const recStr = item.recording_status || "Not Recording";
         const match = recStr.match(/(\d+)\s*\/\s*(\d+)/);
         const totalCount = match ? parseInt(match[2], 10) : item.total_kamera;
         const recCount = match
           ? parseInt(match[1], 10)
           : recStr.toLowerCase().includes("recording") &&
-            !recStr.toLowerCase().includes("not")
-          ? typeof item.kamera_online === "number"
-            ? item.kamera_online
-            : 0
-          : 0;
+              !recStr.toLowerCase().includes("not")
+            ? typeof item.kamera_online === "number"
+              ? item.kamera_online
+              : 0
+            : 0;
 
         const isFull = recCount === totalCount && totalCount > 0;
         const isPartial = recCount > 0 && recCount < totalCount;
-        const displayLabel = recStr;
 
         return (
           <span
-            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border whitespace-nowrap ${
               isFull
-                ? "bg-emerald-50 dark:bg-emerald-500/15 text-[#00c875] border-emerald-200/60 dark:border-emerald-500/25"
+                ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200/60 dark:border-emerald-500/25"
                 : isPartial
-                ? "bg-amber-50 dark:bg-amber-500/15 text-[#fdab3d] border-amber-200/60 dark:border-amber-500/25"
-                : "bg-rose-50 dark:bg-rose-500/15 text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
+                  ? "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-[#fdab3d] border-amber-200/60 dark:border-amber-500/25"
+                  : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
             }`}
           >
             <span
@@ -464,74 +384,108 @@ export default function DVRRecordingPage() {
                 isFull
                   ? "bg-[#00c875] animate-pulse"
                   : isPartial
-                  ? "bg-[#fdab3d]"
-                  : "bg-[#e2445c]"
+                    ? "bg-[#fdab3d]"
+                    : "bg-[#e2445c]"
               }`}
             />
-            <span>{displayLabel}</span>
+            <span>{recStr}</span>
           </span>
         );
       },
     },
     {
       id: "storage_percent",
-      header: "Storage",
+      header: "HDD Storage",
       align: "center",
       sortable: true,
       defaultSortOrder: "desc",
       cell: (item) => {
         if (item.has_dvr === false || item.cpu_dvr === "Not Installed") {
+          return <span className="font-mono text-xs text-slate-400">N/A</span>;
+        }
+        const isOffline = (item.status || "").toLowerCase() === "offline";
+        const pct =
+          typeof item.storage_usage_percent === "number"
+            ? Math.round(item.storage_usage_percent)
+            : null;
+        if (pct === null) {
+          return <span className="font-mono text-xs text-slate-400">-</span>;
+        }
+        if (isOffline) {
           return (
-            <span className="font-mono text-slate-400 dark:text-slate-500 font-bold text-[11px]">
-              N/A
+            <span
+              className="font-mono text-xs font-medium text-slate-400 dark:text-slate-500"
+              title="Last recorded HDD usage before offline"
+            >
+              {pct}%
             </span>
           );
         }
-        const isOffline = item.status === "Offline";
-        const isCpuDvrDown =
-          item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
-        if (
-          isOffline ||
-          isCpuDvrDown ||
-          typeof item.storage_usage_percent !== "number"
-        ) {
-          return (
-            <span className="font-mono text-slate-400 font-bold text-[11px]">
-              -
-            </span>
-          );
-        }
-        return <LoadProgressBar percent={item.storage_usage_percent} />;
+        const tone =
+          pct >= 95
+            ? "text-rose-600 dark:text-[#e2445c]"
+            : pct >= 85
+              ? "text-amber-600 dark:text-[#fdab3d]"
+              : "text-slate-800 dark:text-slate-200";
+        return <span className={`font-mono font-bold text-xs ${tone}`}>{pct}%</span>;
       },
     },
     {
-      id: "dvr_health",
-      header: "DVR Health",
-      align: "center",
+      id: "condition",
+      header: "Condition / Cause",
+      align: "left",
       sortable: true,
       defaultSortOrder: "asc",
+      className: "min-w-[175px]",
       cell: (item) => {
-        if (item.has_dvr === false || item.cpu_dvr === "Not Installed" || item.dvr_health === "N/A") {
+        const isOffline = (item.status || "").toLowerCase() === "offline";
+        const label =
+          item.condition_label ||
+          (isOffline ? "Last DVR Normal" : "Recording Active");
+        const sev = item.condition_severity || (isOffline ? "neutral" : "ok");
+        const desc = item.condition_desc || "";
+
+        if (sev === "ok") {
           return (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700">
-              N/A
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-[#00c875]"
+              title={desc}
+            >
+              <span className="size-1.5 rounded-full bg-[#00c875] shrink-0" />
+              {label}
             </span>
           );
         }
-        if (item.status === "Offline") {
-          return <StatusBadge status="Offline" variant="offline" />;
+        if (sev === "critical") {
+          return (
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-[#e2445c]"
+              title={desc}
+            >
+              <span className="size-1.5 rounded-full bg-[#e2445c] shrink-0" />
+              {label}
+            </span>
+          );
+        }
+        if (sev === "warning") {
+          return (
+            <span
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-700 dark:text-[#fdab3d]"
+              title={desc}
+            >
+              <span className="size-1.5 rounded-full bg-[#fdab3d] shrink-0" />
+              {label}
+            </span>
+          );
         }
         return (
-          <StatusBadge
-            status={item.dvr_health}
-            variant={
-              item.dvr_health === "Good"
-                ? "good"
-                : item.dvr_health === "Warning" || item.dvr_health === "Caution"
-                ? "warning"
-                : "critical"
-            }
-          />
+          <span
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400"
+            title={desc}
+          >
+            <span className="size-1.5 rounded-full bg-slate-400 shrink-0" />
+            {label}
+          </span>
         );
       },
     },
@@ -548,7 +502,7 @@ export default function DVRRecordingPage() {
             setSearch(val);
             setCurrentPage(1);
           }}
-          searchPlaceholder="Search Location, Gateway ID, Model, IP..."
+          searchPlaceholder="Search Location, Device ID, Model, IP..."
           actions={
             <div className="flex items-center gap-2">
               <ClientFilterDropdown
@@ -572,73 +526,73 @@ export default function DVRRecordingPage() {
       }
     >
       <div className="w-full flex-1 flex flex-col min-h-0 space-y-3.5 font-sans transition-colors pb-2">
-
-        {/* 2. Top Summary Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 pt-1 pb-0.5">
+        {/* 1. Top 6 Surveillance KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 pt-1 pb-0.5">
           <SummaryCard
-            title="Total Gateway"
-            value={summary ? summary.total_gateways : 0}
+            title="Total Devices"
+            value={totalGw}
             icon={Server}
             color="blue"
             onClick={() => handleCardFilter("All Statuses")}
             active={statusFilter === "All Statuses"}
           />
           <SummaryCard
-            title="Online"
-            value={summary ? (summary.online ?? 0) : 0}
-            icon={Check}
+            title="Recording Active"
+            value={recActive}
+            icon={CircleDot}
             color="emerald"
-            percentage={summary ? `${summary.online_percent}%` : "0%"}
-            onClick={() => handleCardFilter("Online")}
-            active={statusFilter === "Online"}
+            percentage={`${recPct}%`}
+            onClick={() => handleCardFilter("Recording")}
+            active={statusFilter === "Recording"}
+          />
+          <SummaryCard
+            title="DVR / Cam Issue"
+            value={dvrIssue}
+            icon={AlertTriangle}
+            color="amber"
+            percentage={`${dvrIssuePct}%`}
+            onClick={() => handleCardFilter("DVR Issue")}
+            active={statusFilter === "DVR Issue"}
           />
           <SummaryCard
             title="Offline"
-            value={summary ? (summary.offline ?? 0) : 0}
-            icon={AlertTriangle}
+            value={offlineCount}
+            icon={AlertCircle}
             color="rose"
-            percentage={summary ? `${summary.offline_percent}%` : "0%"}
+            percentage={`${offlinePct}%`}
             onClick={() => handleCardFilter("Offline")}
             active={statusFilter === "Offline"}
           />
           <SummaryCard
             title="Total Cameras"
-            value={summary ? summary.total_kamera : 0}
+            value={totalCams}
             icon={Video}
             color="slate"
             footer={
-              <div className="flex items-center gap-2.5 text-[10px] font-semibold mt-1">
-                <span className="flex items-center gap-1 text-[#00c875]">
+              <div className="flex items-center gap-2.5 text-[11px] font-semibold mt-1">
+                <span className="flex items-center gap-1 text-emerald-600 dark:text-[#00c875]">
                   <span className="size-1.5 rounded-full bg-[#00c875]" />
-                  {kameraOnline.toLocaleString()}
+                  {kameraOnline.toLocaleString()} up
                 </span>
-                <span className="flex items-center gap-1 text-[#e2445c]">
+                <span className="flex items-center gap-1 text-rose-600 dark:text-[#e2445c]">
                   <span className="size-1.5 rounded-full bg-[#e2445c]" />
-                  {kameraOffline.toLocaleString()}
+                  {kameraOffline.toLocaleString()} down
                 </span>
               </div>
             }
           />
           <SummaryCard
-            title="Total Storage"
-            value={`${storageUsed} TB`}
+            title="NVR Storage"
+            value={`${storageUsed} / ${storageTotal} TB`}
             icon={HardDrive}
             color="purple"
             percentage={`${storagePct}%`}
-            footer={
-              <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden mt-1.5">
-                <div
-                  style={{ width: `${storagePct}%` }}
-                  className="bg-purple-500 h-full"
-                />
-              </div>
-            }
           />
         </div>
 
-        {/* 3. Filterable & Paginated Daftar Gateway Table (Full Viewport Height) */}
+        {/* 2. DVR & Recording Table */}
         <DataTable
-          data={displayedGateways}
+          data={gateways}
           columns={columns}
           keyField="id"
           enableSelection
@@ -662,12 +616,17 @@ export default function DVRRecordingPage() {
             setSortOrder(order);
             setCurrentPage(1);
           }}
-          className={selectedGatewayId ? "min-h-100" : "h-[calc(100vh-215px)] flex-1"}
+          className={
+            selectedGatewayId ? "min-h-100" : "h-[calc(100vh-215px)] flex-1"
+          }
         />
 
-        {/* 5. DVR Device Detail Section - Appears below table upon row click with smooth auto-scroll */}
+        {/* 3. DVR Device Detail Card */}
         {selectedGatewayId && (
-          <div ref={detailRef} className="pt-2 animate-in fade-in slide-in-from-top-4 duration-300">
+          <div
+            ref={detailRef}
+            className="pt-2 animate-in fade-in slide-in-from-top-4 duration-300"
+          >
             <DVRDeviceDetailCard
               gatewayId={selectedGatewayId}
               onClose={() => setSelectedGatewayId(null)}

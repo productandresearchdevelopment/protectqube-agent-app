@@ -206,7 +206,10 @@ export default function OverviewPage() {
             headlineLabel="Healthy"
             totalDevices={onlineCount}
             fleetTotal={totalGateways}
-            offlineCount={offlineCount}
+            offlineCount={fleet?.offline_by_cause?.system ?? 0}
+            offlineLabel="— Power / Agent / Sudden"
+            offlineCategory="offline_system"
+            offlineModalTitle="Offline — System / Power / Sudden"
             totalLabel="online"
             onSelectCategory={openDetailModal}
             rows={[
@@ -244,7 +247,10 @@ export default function OverviewPage() {
             headlineLabel="Connected"
             totalDevices={onlineCount}
             fleetTotal={totalGateways}
-            offlineCount={offlineCount}
+            offlineCount={fleet?.offline_by_cause?.cellular ?? 0}
+            offlineLabel="— Signal / SIM / Modem"
+            offlineCategory="offline_cellular"
+            offlineModalTitle="Offline — Cellular / Network"
             totalLabel="online"
             onSelectCategory={openDetailModal}
             rows={[
@@ -288,7 +294,7 @@ export default function OverviewPage() {
             headlineLabel="Recording Active"
             totalDevices={onlineCount}
             fleetTotal={totalGateways}
-            offlineCount={offlineCount}
+            offlineCount={0}
             totalLabel="online"
             onSelectCategory={openDetailModal}
             rows={[

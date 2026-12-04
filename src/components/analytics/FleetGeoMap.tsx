@@ -143,7 +143,7 @@ export const FleetGeoMap: React.FC<FleetGeoMapProps> = ({
         <div>
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <MapPin className="size-4 text-[#0073ea] dark:text-[#3894ff]" />
-            <span>Peta Geografis Sebaran Gateway &amp; Insiden</span>
+            <span>Peta Geografis Sebaran Device &amp; Insiden</span>
             {bucketLabel && (
               <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border border-blue-500/20">
                 {bucketLabel}

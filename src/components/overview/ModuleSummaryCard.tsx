@@ -28,6 +28,9 @@ interface ModuleSummaryCardProps {
   totalDevices: number;
   fleetTotal?: number;
   offlineCount?: number;
+  offlineLabel?: string;
+  offlineCategory?: string;
+  offlineModalTitle?: string;
   totalLabel?: string;
   rows: ModuleBreakdownRow[];
   onSelectCategory: (category: string, modalTitle: string) => void;
@@ -44,6 +47,9 @@ export const ModuleSummaryCard: React.FC<ModuleSummaryCardProps> = ({
   totalDevices,
   fleetTotal,
   offlineCount = 0,
+  offlineLabel = "— status unavailable",
+  offlineCategory = "offline",
+  offlineModalTitle = "Offline Devices Detail",
   totalLabel = "devices",
   rows,
   onSelectCategory,
@@ -226,18 +232,18 @@ export const ModuleSummaryCard: React.FC<ModuleSummaryCardProps> = ({
         </div>
       </div>
 
-      {/* Offline Context Footer */}
+      {/* Offline Context Footer (only shown when scoped offline causes exist for this module) */}
       {offlineCount > 0 && (
         <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
           <span>
             <button
               type="button"
-              onClick={() => onSelectCategory("offline", "Offline Devices Detail")}
+              onClick={() => onSelectCategory(offlineCategory, offlineModalTitle)}
               className="font-bold text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/50 hover:decoration-rose-600 underline-offset-2 cursor-pointer"
             >
               {offlineCount} offline
             </button>{" "}
-            — status unavailable
+            {offlineLabel}
           </span>
         </div>
       )}
