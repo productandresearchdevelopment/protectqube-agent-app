@@ -24,6 +24,7 @@ import {
 interface DVRDeviceDetailCardProps {
   gatewayId: string;
   onClose?: () => void;
+  onStatusSync?: (gatewayId: string, conditionLabel?: string, status?: string) => void;
 }
 
 function getConditionVisual(label: string, severity: string) {
@@ -93,14 +94,22 @@ function statusPillClass(tone: "ok" | "warning" | "critical" | "neutral") {
 export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
   gatewayId,
   onClose,
+  onStatusSync,
 }) => {
   const { data: d, isLoading } = useDVRGatewayDetail(gatewayId);
   const [activeTab, setActiveTab] = useState<"cameras" | "events" | "logs">(
     "cameras"
   );
+  const [expandedEvtKey, setExpandedEvtKey] = useState<string | null>(null);
 
   const isOnline = d?.status === "Online" && !d?.is_offline;
   const isOffline = d ? !isOnline : false;
+
+  // Keep parent DVR table row synced if detail snapshot is fresher than last table poll
+  useEffect(() => {
+    if (!d || !onStatusSync) return;
+    onStatusSync(gatewayId, d.condition_label ?? undefined, d.status);
+  }, [gatewayId, d?.condition_label, d?.status, d?.last_update]);
 
   // Smart default tab: Cameras grid when Online, Events when Offline
   useEffect(() => {
@@ -179,13 +188,20 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
   const hddUsedTb = d.recording_storage?.used_tb;
   const hddTotalTb = d.recording_storage?.total_tb;
   const hddHealthLabel = d.dvr_health?.hdd_status || d.dvr_health?.status || "Normal";
+  const hddHealthLow = hddHealthLabel.toLowerCase();
+  const hasHddFault =
+    hddHealthLow.includes("error") ||
+    hddHealthLow.includes("fail") ||
+    hddHealthLow.includes("abnormal") ||
+    hddHealthLow.includes("no disk") ||
+    hddHealthLow.includes("no storage") ||
+    hddHealthLow.includes("unformatted");
+  // NVR 24/7 loop overwrite normally sits at 95-100%; only flag critical on real HDD fault
   const hddTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled
     ? "neutral"
-    : hddPct !== null && hddPct >= 95
+    : hasHddFault
       ? "critical"
-      : hddPct !== null && hddPct >= 85
-        ? "warning"
-        : "ok";
+      : "ok";
 
   const cameras = d.cameras || [];
   const evidenceBadges = d.evidence_badges || [];
@@ -370,7 +386,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                         isOffline ? "text-slate-400" : "text-emerald-500"
                       }`}
                     />
-                    DVR Link
+                    DVR Connection
                   </span>
                   <span
                     className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${pillMutedCls} ${statusPillClass(
@@ -725,13 +741,26 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                     {events.map((ev, idx) => {
                       const isErr = ev.status === "error";
                       const isWarn = ev.status === "warning";
+                      const evKey = String(ev.id || idx);
+                      const evEvidence = (ev as { evidence?: string }).evidence;
+                      const isActiveEvt =
+                        Boolean((ev as { is_active?: boolean }).is_active) ||
+                        (idx === 0 && (condSeverity === "critical" || condSeverity === "warning"));
+                      const isExpanded = isActiveEvt || idx === 0 || expandedEvtKey === evKey;
+                      const cardCls = isActiveEvt
+                        ? isErr
+                          ? "border-rose-200/90 dark:border-rose-500/35 border-l-4 border-l-[#e2445c] bg-rose-50/40 dark:bg-rose-950/15"
+                          : "border-amber-200/90 dark:border-amber-500/35 border-l-4 border-l-[#fdab3d] bg-amber-50/40 dark:bg-amber-950/15"
+                        : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#081020]";
                       return (
                         <div
-                          key={ev.id || idx}
-                          className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#081020]"
+                          key={evKey}
+                          className={`flex items-start gap-2.5 p-3 rounded-xl border ${cardCls}`}
                         >
                           <span
                             className={`size-2 rounded-full mt-1.5 shrink-0 ${
+                              isActiveEvt ? "animate-pulse " : ""
+                            }${
                               isErr
                                 ? "bg-[#e2445c]"
                                 : isWarn
@@ -740,20 +769,52 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                             }`}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words leading-snug">
-                              {ev.title}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
+                                {ev.title}
+                              </div>
+                              {isActiveEvt && (
+                                <span
+                                  className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    isErr
+                                      ? "bg-rose-100/90 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30"
+                                      : "bg-amber-100/90 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30"
+                                  }`}
+                                >
+                                  Active
+                                </span>
+                              )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1 font-mono">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1 font-mono flex-wrap">
                               <span>{ev.time}</span>
                               {ev.duration && (
                                 <>
                                   <span>•</span>
-                                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                  <span className="font-bold text-slate-800 dark:text-slate-100">
                                     {ev.duration}
                                   </span>
                                 </>
                               )}
+                              {evEvidence && !isActiveEvt && idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedEvtKey(isExpanded ? null : evKey)
+                                  }
+                                  className="ml-auto text-[11px] font-sans font-semibold text-[#0073ea] dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  {isExpanded ? "▾ Hide evidence" : "▸ Evidence"}
+                                </button>
+                              )}
                             </div>
+                            {evEvidence && isExpanded && (
+                              <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/70 text-[11px] font-mono text-slate-600 dark:text-slate-300 break-words leading-relaxed">
+                                <span className="font-sans font-bold text-slate-500 dark:text-slate-400 mr-1.5">
+                                  Evidence:
+                                </span>
+                                {evEvidence}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );

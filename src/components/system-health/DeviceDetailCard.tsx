@@ -114,6 +114,7 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
 }) => {
   const { data: d, isLoading } = useGatewayDetail(gatewayId);
   const [activeTab, setActiveTab] = useState<"events" | "logs">("events");
+  const [expandedEvtKey, setExpandedEvtKey] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveTab("events");
@@ -285,6 +286,7 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
   const evidenceBadges = d.evidence_badges || [];
   const recentLogs = d.recent_logs || [];
   const events = d.events || [];
+  const isAgentDown = isOffline && condLabel === "Agent Down (Host Alive)";
 
   return (
     <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden font-sans">
@@ -295,7 +297,9 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
             className={`size-10 rounded-xl flex items-center justify-center shrink-0 ${
               isOnline
                 ? "bg-emerald-500/15 text-emerald-600 dark:text-[#00c875]"
-                : "bg-rose-500/15 text-rose-600 dark:text-[#e2445c]"
+                : isAgentDown
+                  ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                  : "bg-rose-500/15 text-rose-600 dark:text-[#e2445c]"
             }`}
           >
             <Activity className="size-5" />
@@ -309,15 +313,21 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
                 className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                   isOnline
                     ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200 dark:border-emerald-500/30"
-                    : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200 dark:border-rose-500/30"
+                    : isAgentDown
+                      ? "bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30"
+                      : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200 dark:border-rose-500/30"
                 }`}
               >
                 <span
                   className={`size-1.5 rounded-full ${
-                    isOnline ? "bg-[#00c875] animate-pulse" : "bg-[#e2445c]"
+                    isOnline
+                      ? "bg-[#00c875] animate-pulse"
+                      : isAgentDown
+                        ? "bg-sky-500"
+                        : "bg-[#e2445c]"
                   }`}
                 />
-                {isOnline ? "Online" : "Offline"}
+                {isOnline ? "Online" : isAgentDown ? "Agent Down" : "Offline"}
               </span>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex-wrap font-mono">
@@ -384,7 +394,11 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
               </div>
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  {isOffline ? "Last Condition Before Offline" : "Status Summary"}
+                  {isAgentDown
+                    ? "Agent Status (Host Alive)"
+                    : isOffline
+                      ? "Last Condition Before Offline"
+                      : "Status Summary"}
                 </div>
                 <div className={`text-base font-extrabold mt-0.5 ${visual.titleColor}`}>
                   {condLabel}
@@ -643,13 +657,27 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
                     {events.map((ev, idx) => {
                       const isErr = ev.status === "error";
                       const isWarn = ev.status === "warning";
+                      const evKey = String(ev.id || idx);
+                      const evEvidence = (ev as { evidence?: string }).evidence;
+                      const isActiveEvt =
+                        Boolean((ev as { is_active?: boolean }).is_active) ||
+                        ev.id === "evt-offline-active" ||
+                        (idx === 0 && (isOffline || condSeverity === "critical" || condSeverity === "warning"));
+                      const isExpanded = isActiveEvt || idx === 0 || expandedEvtKey === evKey;
+                      const cardCls = isActiveEvt
+                        ? isErr
+                          ? "border-rose-200/90 dark:border-rose-500/35 border-l-4 border-l-[#e2445c] bg-rose-50/40 dark:bg-rose-950/15"
+                          : "border-amber-200/90 dark:border-amber-500/35 border-l-4 border-l-[#fdab3d] bg-amber-50/40 dark:bg-amber-950/15"
+                        : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#081020]";
                       return (
                         <div
-                          key={ev.id || idx}
-                          className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#081020]"
+                          key={evKey}
+                          className={`flex items-start gap-2.5 p-3 rounded-xl border ${cardCls}`}
                         >
                           <span
                             className={`size-2 rounded-full mt-1.5 shrink-0 ${
+                              isActiveEvt ? "animate-pulse " : ""
+                            }${
                               isErr
                                 ? "bg-[#e2445c]"
                                 : isWarn
@@ -658,20 +686,52 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
                             }`}
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 break-words leading-snug">
-                              {ev.title}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
+                                {ev.title}
+                              </div>
+                              {isActiveEvt && (
+                                <span
+                                  className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                    isErr
+                                      ? "bg-rose-100/90 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30"
+                                      : "bg-amber-100/90 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-500/30"
+                                  }`}
+                                >
+                                  Active
+                                </span>
+                              )}
                             </div>
-                            <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-1 font-mono">
+                            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1 font-mono flex-wrap">
                               <span>{ev.time}</span>
                               {ev.duration && (
                                 <>
                                   <span>•</span>
-                                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                  <span className="font-bold text-slate-800 dark:text-slate-100">
                                     {ev.duration}
                                   </span>
                                 </>
                               )}
+                              {evEvidence && !isActiveEvt && idx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedEvtKey(isExpanded ? null : evKey)
+                                  }
+                                  className="ml-auto text-[11px] font-sans font-semibold text-[#0073ea] dark:text-blue-400 hover:underline cursor-pointer"
+                                >
+                                  {isExpanded ? "▾ Hide evidence" : "▸ Evidence"}
+                                </button>
+                              )}
                             </div>
+                            {evEvidence && isExpanded && (
+                              <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-white/90 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/70 text-[11px] font-mono text-slate-600 dark:text-slate-300 break-words leading-relaxed">
+                                <span className="font-sans font-bold text-slate-500 dark:text-slate-400 mr-1.5">
+                                  Evidence:
+                                </span>
+                                {evEvidence}
+                              </div>
+                            )}
                           </div>
                         </div>
                       );

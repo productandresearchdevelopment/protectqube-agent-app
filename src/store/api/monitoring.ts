@@ -2810,6 +2810,7 @@ export interface IObservatoryDeviceLogs {
     power: Record<string, any>;
     cpu: Record<string, any>;
     nvr: Record<string, any>;
+    signal_csq?: number | null;
   }[];
 }
 
@@ -2819,6 +2820,7 @@ export interface IObservatorySlaResponse {
     end_date: string;
     period_days: number;
     period_hours: number;
+    observed_hours?: number;
     total_devices: number;
     affected_devices: number;
     total_device_hours: number;
@@ -2827,6 +2829,9 @@ export interface IObservatorySlaResponse {
     sla_pct: number;
     failure_rate_pct: number;
     total_incidents: number;
+    cellular_incidents?: number;
+    dvr_incidents?: number;
+    modem_incidents?: number;
     mtbf_hours: number;
     mttr_hours: number;
   };
@@ -2888,7 +2893,9 @@ export const useObservatoryOverview = (client = "all") =>
     queryKey: ["observatoryOverview", client],
     queryFn: () => fetchAuthJson<IObservatoryOverview>(`${API_BASE_URL}/monitoring/analytics/overview?client=${encodeURIComponent(client)}`),
     refetchInterval: 60000,
-    staleTime: 30000,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
+    refetchOnWindowFocus: false,
   });
 
 export const useObservatoryTrend = (granularity: "hour" | "day", days: number, client = "all") =>
@@ -2898,7 +2905,9 @@ export const useObservatoryTrend = (granularity: "hour" | "day", days: number, c
       fetchAuthJson<IObservatoryTrendResponse>(
         `${API_BASE_URL}/monitoring/analytics/trend?granularity=${granularity}&days=${days}&client=${encodeURIComponent(client)}`
       ),
-    staleTime: 30000,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
+    refetchOnWindowFocus: false,
   });
 
 export const useObservatoryIncidentTrend = (granularity: "hour" | "day", days: number, client = "all") =>
@@ -2908,7 +2917,9 @@ export const useObservatoryIncidentTrend = (granularity: "hour" | "day", days: n
       fetchAuthJson<IObservatoryIncidentTrendResponse>(
         `${API_BASE_URL}/monitoring/analytics/incident-trend?granularity=${granularity}&days=${days}&client=${encodeURIComponent(client)}`
       ),
-    staleTime: 30000,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
+    refetchOnWindowFocus: false,
   });
 
 export const useObservatoryPointDetail = (bucketUtc: string | null, granularity: "hour" | "day", client = "all") =>
@@ -2919,7 +2930,9 @@ export const useObservatoryPointDetail = (bucketUtc: string | null, granularity:
         `${API_BASE_URL}/monitoring/analytics/point-detail?bucket_utc=${encodeURIComponent(bucketUtc || "")}&granularity=${granularity}&client=${encodeURIComponent(client)}`
       ),
     enabled: Boolean(bucketUtc),
-    staleTime: 30000,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
+    refetchOnWindowFocus: false,
   });
 
 export const useObservatoryDeviceIncidents = (deviceId: string | null) =>
@@ -2930,7 +2943,8 @@ export const useObservatoryDeviceIncidents = (deviceId: string | null) =>
         `${API_BASE_URL}/monitoring/analytics/device-incidents?device_id=${encodeURIComponent(deviceId || "")}`
       ),
     enabled: Boolean(deviceId),
-    staleTime: 30000,
+    staleTime: 60000,
+    refetchOnWindowFocus: false,
   });
 
 export const useObservatoryDeviceLogs = (deviceId: string | null, bucketUtc?: string | null) =>
@@ -2942,7 +2956,8 @@ export const useObservatoryDeviceLogs = (deviceId: string | null, bucketUtc?: st
       return fetchAuthJson<IObservatoryDeviceLogs>(`${API_BASE_URL}/monitoring/analytics/device-logs?${qs.toString()}`);
     },
     enabled: Boolean(deviceId),
-    staleTime: 30000,
+    staleTime: 60000,
+    refetchOnWindowFocus: false,
   });
 
 export const useObservatorySla = (startDate: string, endDate: string, client = "all") =>
@@ -2954,7 +2969,9 @@ export const useObservatorySla = (startDate: string, endDate: string, client = "
       if (endDate) qs.set("end_date", endDate);
       return fetchAuthJson<IObservatorySlaResponse>(`${API_BASE_URL}/monitoring/analytics/sla?${qs.toString()}`);
     },
-    staleTime: 30000,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
+    refetchOnWindowFocus: false,
   });
 
 export const triggerObservatorySync = async () =>

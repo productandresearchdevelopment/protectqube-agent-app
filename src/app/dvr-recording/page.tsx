@@ -49,7 +49,7 @@ export default function DVRRecordingPage() {
     }
   }, []);
 
-  const { data: dashboard } = useDVRDashboard({
+  const { data: dashboard, refetch: refetchDashboard } = useDVRDashboard({
     search,
     client: clientFilter,
     type: typeFilter,
@@ -211,7 +211,7 @@ export default function DVRRecordingPage() {
     },
     {
       id: "cpu_dvr",
-      header: "DVR Link",
+      header: "DVR Connection",
       align: "center",
       sortable: true,
       defaultSortOrder: "asc",
@@ -421,13 +421,19 @@ export default function DVRRecordingPage() {
             </span>
           );
         }
-        const tone =
-          pct >= 95
-            ? "text-rose-600 dark:text-[#e2445c]"
-            : pct >= 85
-              ? "text-amber-600 dark:text-[#fdab3d]"
-              : "text-slate-800 dark:text-slate-200";
-        return <span className={`font-mono font-bold text-xs ${tone}`}>{pct}%</span>;
+        // NVR 24/7 loop overwrite normally runs at 95-100%; keep neutral unless HDD/DVR fault
+        const isHddFault = item.dvr_health === "Critical" && pct === 0;
+        const tone = isHddFault
+          ? "text-rose-600 dark:text-[#e2445c]"
+          : "text-slate-700 dark:text-slate-200";
+        return (
+          <span
+            className={`font-mono font-bold text-xs ${tone}`}
+            title={pct >= 90 ? "24/7 loop overwrite active (normal for NVR)" : undefined}
+          >
+            {pct}%
+          </span>
+        );
       },
     },
     {
@@ -546,7 +552,7 @@ export default function DVRRecordingPage() {
             active={statusFilter === "Recording"}
           />
           <SummaryCard
-            title="DVR / Cam Issue"
+            title="DVR / Camera Issue"
             value={dvrIssue}
             icon={AlertTriangle}
             color="amber"
@@ -582,7 +588,7 @@ export default function DVRRecordingPage() {
             }
           />
           <SummaryCard
-            title="NVR Storage"
+            title="HDD Storage"
             value={`${storageUsed} / ${storageTotal} TB`}
             icon={HardDrive}
             color="purple"
@@ -630,6 +636,16 @@ export default function DVRRecordingPage() {
             <DVRDeviceDetailCard
               gatewayId={selectedGatewayId}
               onClose={() => setSelectedGatewayId(null)}
+              onStatusSync={(gwId, condLabel, gwStatus) => {
+                const row = gateways.find((g) => g.id === gwId);
+                if (!row) return;
+                if (
+                  (condLabel && row.condition_label && row.condition_label !== condLabel) ||
+                  (gwStatus && row.status && row.status !== gwStatus)
+                ) {
+                  refetchDashboard();
+                }
+              }}
             />
           </div>
         )}

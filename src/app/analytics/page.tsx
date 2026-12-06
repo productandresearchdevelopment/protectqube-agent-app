@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { SmartBoxIllustration } from "@/components/ui/SummaryCard";
 import {
   useObservatoryOverview,
   useObservatoryTrend,
@@ -15,18 +16,13 @@ import { DeviceInspectModal } from "@/components/analytics/DeviceInspectModal";
 import { SlaAnalyticsTab } from "@/components/analytics/SlaAnalyticsTab";
 import { getAIOpsBadgeClass } from "@/utils/aiopsBadge";
 import {
+  Activity,
   Cpu,
-  CheckCircle2,
-  WifiOff,
-  AlertTriangle,
-  RefreshCw,
   Search,
-  Building2,
   Scale,
   TrendingUp,
   BarChart3,
   Eye,
-  Clock,
   ArrowUpDown,
 } from "lucide-react";
 import {
@@ -48,43 +44,103 @@ const FleetGeoMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 h-[420px] flex items-center justify-center text-xs text-slate-400">
-        Memuat Peta Geografis Leaflet...
+      <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 h-[420px] flex items-center justify-center text-xs text-slate-400">
+        Loading device map...
       </div>
     ),
   }
 );
 
+const getWibDateStr = (offsetDays = 0): string => {
+  const now = new Date();
+  const wibMs = now.getTime() + 7 * 3600 * 1000 + offsetDays * 86400 * 1000;
+  const d = new Date(wibMs);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+};
+
+const getMtdStartStr = (): string => {
+  const now = new Date();
+  const wibMs = now.getTime() + 7 * 3600 * 1000;
+  const d = new Date(wibMs);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
+};
+
+const getCurrentUtcHourBucket = (): string => {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(now.getUTCDate()).padStart(2, "0");
+  const h = String(now.getUTCHours()).padStart(2, "0");
+  return `${y}-${m}-${d} ${h}:00:00`;
+};
+
 export default function AnalyticsPage() {
   const [mainTab, setMainTab] = useState<"aiops" | "sla">("aiops");
   const [selectedClient, setSelectedClient] = useState<string>("all");
 
+  // SLA & Uptime Header Filter State
+  const [slaPreset, setSlaPreset] = useState<"7d" | "14d" | "30d" | "mtd" | "custom">("14d");
+  const [slaStartDate, setSlaStartDate] = useState<string>(() => getWibDateStr(-13));
+  const [slaEndDate, setSlaEndDate] = useState<string>(() => getWibDateStr(0));
+
+  const handleSlaPresetChange = (val: "7d" | "14d" | "30d" | "mtd" | "custom") => {
+    setSlaPreset(val);
+    if (val === "custom") return;
+    const end = getWibDateStr(0);
+    const start =
+      val === "7d"
+        ? getWibDateStr(-6)
+        : val === "14d"
+          ? getWibDateStr(-13)
+          : val === "30d"
+            ? getWibDateStr(-29)
+            : getMtdStartStr();
+    setSlaStartDate(start);
+    setSlaEndDate(end);
+  };
+
   // Observatory Trend Controls
   const [granularity, setGranularity] = useState<"hour" | "day">("hour");
   const [days, setDays] = useState<number>(7);
-  const [selectedBucketUtc, setSelectedBucketUtc] = useState<string | null>(null);
+  const [selectedBucketUtc, setSelectedBucketUtc] = useState<string | null>(() => getCurrentUtcHourBucket());
   const [isSyncing, setIsSyncing] = useState(false);
-  const [focusMode, setFocusMode] = useState<"offline" | "online" | "all">("offline");
+  const [focusMode, setFocusMode] = useState<"offline" | "causes" | "online">("offline");
   const [visibleLayers, setVisibleLayers] = useState<Record<string, boolean>>({
     total_offline: true,
     putih_offline: true,
     hitam_offline: true,
-    watchdog_relay: true,
-    modem_usb: true,
-    power_battery: true,
-    signal_loss: true,
-    thermal: true,
-    sim_error: true,
+    agent_down: false,
+    watchdog_relay: false,
+    modem_usb: false,
+    power_battery: false,
+    signal_loss: false,
+    thermal: false,
+    sim_error: false,
     total_online: false,
   });
 
-  const applyFocusMode = (mode: "offline" | "online" | "all") => {
+  const applyFocusMode = (mode: "offline" | "causes" | "online") => {
     setFocusMode(mode);
     if (mode === "offline") {
       setVisibleLayers({
         total_offline: true,
         putih_offline: true,
         hitam_offline: true,
+        agent_down: false,
+        watchdog_relay: false,
+        modem_usb: false,
+        power_battery: false,
+        signal_loss: false,
+        thermal: false,
+        sim_error: false,
+        total_online: false,
+      });
+    } else if (mode === "causes") {
+      setVisibleLayers({
+        total_offline: false,
+        putih_offline: false,
+        hitam_offline: false,
+        agent_down: true,
         watchdog_relay: true,
         modem_usb: true,
         power_battery: true,
@@ -93,30 +149,18 @@ export default function AnalyticsPage() {
         sim_error: true,
         total_online: false,
       });
-    } else if (mode === "online") {
+    } else {
       setVisibleLayers({
-        total_offline: false,
+        total_offline: true,
         putih_offline: false,
         hitam_offline: false,
+        agent_down: false,
         watchdog_relay: false,
         modem_usb: false,
         power_battery: false,
         signal_loss: false,
         thermal: false,
         sim_error: false,
-        total_online: true,
-      });
-    } else {
-      setVisibleLayers({
-        total_offline: true,
-        putih_offline: true,
-        hitam_offline: true,
-        watchdog_relay: true,
-        modem_usb: true,
-        power_battery: true,
-        signal_loss: true,
-        thermal: true,
-        sim_error: true,
         total_online: true,
       });
     }
@@ -196,11 +240,14 @@ export default function AnalyticsPage() {
         if (providerFilter !== "all" && d.provider.toLowerCase() !== providerFilter.toLowerCase()) return false;
         if (causeFilter !== "all" && d.offline_category !== causeFilter) return false;
         if (!q) return true;
+        const boxWord = d.box_type === "putih" ? "white putih" : "black hitam";
         return (
           d.name.toLowerCase().includes(q) ||
           d.location.toLowerCase().includes(q) ||
           d.offline_reason.toLowerCase().includes(q) ||
-          d.client_name.toLowerCase().includes(q)
+          d.client_name.toLowerCase().includes(q) ||
+          d.provider.toLowerCase().includes(q) ||
+          boxWord.includes(q)
         );
       })
       .sort((a, b) => {
@@ -208,7 +255,9 @@ export default function AnalyticsPage() {
           return sortAsc ? a.incident_count - b.incident_count : b.incident_count - a.incident_count;
         }
         if (sortBy === "name") {
-          return sortAsc ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+          const la = a.location || a.name;
+          const lb = b.location || b.name;
+          return sortAsc ? la.localeCompare(lb) : lb.localeCompare(la);
         }
         const sa = a.status === "OFFLINE" ? 0 : 1;
         const sb = b.status === "OFFLINE" ? 0 : 1;
@@ -240,6 +289,7 @@ export default function AnalyticsPage() {
         putih_offline: p.putih_offline,
         hitam_online: p.hitam_online,
         hitam_offline: p.hitam_offline,
+        agent_down: (p.reasons as any)?.agent_down?.total ?? 0,
         watchdog_relay: p.reasons?.watchdog_relay?.total ?? 0,
         modem_usb: p.reasons?.modem_usb?.total ?? 0,
         power_battery: p.reasons?.power_battery?.total ?? 0,
@@ -265,14 +315,187 @@ export default function AnalyticsPage() {
     [incPoints]
   );
 
+  // Dynamic Range-Aware KPI Summary (reacts to Range, Interval & Client filters — never duplicates live Overview)
+  const rangeKpi = useMemo(() => {
+    const totalDevs = overview?.total_devices ?? 0;
+    const pts = trendPoints || [];
+    const avgOnline =
+      pts.length > 0
+        ? Math.round(pts.reduce((acc, p) => acc + (p.total_online || 0), 0) / pts.length)
+        : (overview?.online_total ?? 0);
+    const avgOffline =
+      pts.length > 0
+        ? Math.round(pts.reduce((acc, p) => acc + (p.total_offline || 0), 0) / pts.length)
+        : (overview?.offline_total ?? 0);
+    const avgAvailPct =
+      totalDevs > 0 ? Number(((avgOnline / totalDevs) * 100).toFixed(1)) : 0;
+
+    let peakOffline = 0;
+    let peakTime = "-";
+    const causeTotals: Record<string, number> = {
+      agent_down: 0,
+      watchdog_relay: 0,
+      power_battery: 0,
+      signal_loss: 0,
+      modem_usb: 0,
+      thermal: 0,
+      sim_error: 0,
+      silent_cut: 0,
+    };
+
+    for (const p of pts) {
+      if ((p.total_offline || 0) >= peakOffline) {
+        peakOffline = p.total_offline || 0;
+        peakTime = String(p.bucket_wib || "-").replace(" WIB", "");
+      }
+      const r = p.reasons || {};
+      for (const k of Object.keys(causeTotals)) {
+        causeTotals[k] += (r as any)[k]?.total ?? 0;
+      }
+    }
+
+    const causeLabels: Record<string, string> = {
+      agent_down: "Agent Down",
+      watchdog_relay: "Watchdog Reboot",
+      power_battery: "Power / Voltage",
+      signal_loss: "Signal / Internet",
+      modem_usb: "Modem USB",
+      thermal: "High Temp",
+      sim_error: "SIM Missing",
+      silent_cut: "Sudden Offline",
+    };
+
+    const sortedCauses = Object.entries(causeTotals).sort((a, b) => b[1] - a[1]);
+    const topCauseKey = sortedCauses[0]?.[0] || "silent_cut";
+    const topCauseAvg = pts.length > 0 ? Math.round((sortedCauses[0]?.[1] || 0) / pts.length) : 0;
+    const topCauseTotalSum = Object.values(causeTotals).reduce((a, b) => a + b, 0);
+    const topCauseShare =
+      topCauseTotalSum > 0 ? Math.round(((sortedCauses[0]?.[1] || 0) / topCauseTotalSum) * 100) : 0;
+
+    let cellAlerts = 0;
+    let dvrAlerts = 0;
+    let modemAlerts = 0;
+    for (const p of incPoints || []) {
+      cellAlerts += p.cellular?.total || 0;
+      dvrAlerts += p.cpu_dvr?.total || 0;
+      modemAlerts += p.cpu_modem?.total || 0;
+    }
+
+    return {
+      totalDevs,
+      avgOnline,
+      avgOffline,
+      avgAvailPct,
+      peakOffline,
+      peakTime,
+      topCauseLabel: sortedCauses[0]?.[1] > 0 ? causeLabels[topCauseKey] || topCauseKey : "None",
+      topCauseAvg,
+      topCauseShare,
+      totalAlerts: cellAlerts + dvrAlerts + modemAlerts,
+      cellAlerts,
+      dvrAlerts,
+      modemAlerts,
+      rangeLabel: days === 1 ? "24h" : `${days}d`,
+    };
+  }, [trendPoints, incPoints, overview, days]);
+
   const clients = overview?.clients || [];
 
   return (
     <AppLayout
       title="Analytics"
       headerRight={
-        <div className="flex items-center gap-2">
-          {/* Tab Switcher: Fleet Analytics | SLA & Failure Rate */}
+        <div className="flex flex-wrap items-center gap-2">
+          {mainTab === "aiops" ? (
+            <>
+              {/* Range Dropdown */}
+              <select
+                value={days}
+                onChange={(e) => setDays(Number(e.target.value))}
+                aria-label="Time Range"
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none cursor-pointer shadow-2xs"
+              >
+                <option value={1}>Last 24 Hours</option>
+                <option value={3}>Last 3 Days</option>
+                <option value={7}>Last 7 Days</option>
+                <option value={14}>Last 14 Days</option>
+                <option value={30}>Last 30 Days</option>
+              </select>
+
+              {/* Interval Dropdown */}
+              <select
+                value={granularity}
+                onChange={(e) => setGranularity(e.target.value as "hour" | "day")}
+                aria-label="Interval"
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none cursor-pointer shadow-2xs"
+              >
+                <option value="hour">Hourly</option>
+                <option value="day">Daily</option>
+              </select>
+            </>
+          ) : (
+            <>
+              {/* SLA Period Dropdown */}
+              <select
+                value={slaPreset}
+                onChange={(e) => handleSlaPresetChange(e.target.value as "7d" | "14d" | "30d" | "mtd" | "custom")}
+                aria-label="SLA Period"
+                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none cursor-pointer shadow-2xs"
+              >
+                <option value="7d">Last 7 Days</option>
+                <option value="14d">Last 14 Days</option>
+                <option value="30d">Last 30 Days</option>
+                <option value="mtd">This Month (MTD)</option>
+                <option value="custom">Custom Range</option>
+              </select>
+
+              {slaPreset === "custom" && (
+                <div className="inline-flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={slaStartDate}
+                    max={slaEndDate}
+                    onChange={(e) => {
+                      if (e.target.value) setSlaStartDate(e.target.value);
+                    }}
+                    aria-label="Start Date"
+                    className="px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none shadow-2xs"
+                  />
+                  <span className="text-[11px] text-slate-400">–</span>
+                  <input
+                    type="date"
+                    value={slaEndDate}
+                    min={slaStartDate}
+                    onChange={(e) => {
+                      if (e.target.value) setSlaEndDate(e.target.value);
+                    }}
+                    aria-label="End Date"
+                    className="px-2 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none shadow-2xs"
+                  />
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Shared Client Dropdown (Both Tabs) */}
+          <select
+            value={selectedClient}
+            onChange={(e) => {
+              setSelectedClient(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Client"
+            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 outline-none cursor-pointer shadow-2xs"
+          >
+            <option value="all">All Clients</option>
+            {clients.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          {/* Tab Switcher: Device Analytics | SLA & Uptime */}
           <div className="inline-flex items-center gap-1 bg-slate-200/80 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200 dark:border-slate-700/80">
             <button
               type="button"
@@ -284,7 +507,7 @@ export default function AnalyticsPage() {
               }`}
             >
               <Cpu className="size-3.5" />
-              <span>Fleet Insights ({overview?.total_devices ?? 0})</span>
+              <span>Device Analytics ({overview?.total_devices ?? 0})</span>
             </button>
             <button
               type="button"
@@ -296,20 +519,9 @@ export default function AnalyticsPage() {
               }`}
             >
               <Scale className="size-3.5" />
-              <span>SLA &amp; Failure Rate</span>
+              <span>SLA &amp; Uptime</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-[#0073ea] hover:bg-blue-600 text-white transition-all shadow-xs cursor-pointer disabled:opacity-60"
-            title={overview?.last_sync_wib ? `Last sync: ${overview.last_sync_wib}` : "Refresh Analytics"}
-          >
-            <RefreshCw className={`size-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
         </div>
       }
     >
@@ -317,220 +529,216 @@ export default function AnalyticsPage() {
         {mainTab === "sla" ? (
           <SlaAnalyticsTab
             selectedClient={selectedClient}
-            clients={clients}
-            onClientChange={setSelectedClient}
+            startDate={slaStartDate}
+            endDate={slaEndDate}
+            onInspectDevice={(slaDev) =>
+              setInspectDevice({
+                device_id: slaDev.device_id,
+                name: slaDev.name,
+                location: slaDev.location,
+                client_name: slaDev.client_name,
+                provider: slaDev.provider,
+                lat: -6.2088,
+                lng: 106.8456,
+                region: "INDONESIA",
+                hardware_model: "-",
+                box_type: slaDev.box_type,
+                box_label: slaDev.box_type === "putih" ? "SmartBox White" : "SmartBox Black",
+                status: slaDev.status,
+                has_offline_history: slaDev.downtime_hours > 0,
+                uptime_str: `${slaDev.uptime_hours}h`,
+                uptime_seconds: Math.round(slaDev.uptime_hours * 3600),
+                incident_count: slaDev.incident_count,
+                cellular_incidents: 0,
+                nvr_incidents: 0,
+                modem_incidents: 0,
+                last_incident_wib: "-",
+                offline_reason: slaDev.primary_cause,
+                offline_reason_desc: slaDev.primary_cause,
+                offline_category: slaDev.cause_category,
+                evidence: {
+                  badge: slaDev.primary_cause,
+                  badge_color: slaDev.status === "OFFLINE" ? "rose" : "emerald",
+                  metrics: `SLA: ${slaDev.sla_pct}% | Uptime: ${slaDev.uptime_hours}h | Downtime: ${slaDev.downtime_hours}h`,
+                  snippet: slaDev.primary_cause,
+                  last_seen_wib: "-",
+                  evidence_ts: null,
+                },
+                last_log_before: "-",
+                last_log_wib: "-",
+                first_log_after: "-",
+                first_log_wib: "-",
+                temp_c: "-",
+                csq: "-",
+                nvr_status: "-",
+              })
+            }
           />
         ) : (
           <>
-            {/* 4 Overview Stat Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              {/* Total Smartbox */}
-              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Total Smartbox
-                  </span>
-                  <div className="p-2 rounded-xl bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff]">
-                    <Cpu className="size-4" />
-                  </div>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-slate-900 dark:text-white font-mono">
-                    {overview?.total_devices ?? 0}
-                  </span>
-                  <span className="text-xs text-slate-400">Device Terdaftar</span>
-                </div>
-                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>
-                    Putih: <strong className="text-slate-800 dark:text-slate-200">{overview?.smartbox_putih_total ?? 0}</strong>
-                  </span>
-                  <span>
-                    Hitam: <strong className="text-slate-800 dark:text-slate-200">{overview?.smartbox_hitam_total ?? 0}</strong>
-                  </span>
-                </div>
-              </div>
-
-              {/* Online Sehat Terkini */}
-              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                    Online Sehat Terkini
-                  </span>
-                  <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-500">
-                    <CheckCircle2 className="size-4" />
-                  </div>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
-                    {overview?.online_total ?? 0}
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    {overview && overview.total_devices > 0
+            {/* Row 1: 4 Executive KPI Tiles (Overview Style: Total, Online, Offline + Alerts in Range) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 pt-1">
+              {[
+                {
+                  title: "Total Devices",
+                  value: overview?.total_devices ?? 0,
+                  badge: null as string | null,
+                  dotClass: "bg-[#0073ea]",
+                  badgeClass: "bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border-blue-500/20",
+                  accentBorder: "border-l-[#0073ea]",
+                  cardTint: "",
+                  valueColor: "text-slate-900 dark:text-white",
+                  blackVal: overview?.smartbox_hitam_total ?? 0,
+                  whiteVal: overview?.smartbox_putih_total ?? 0,
+                  subNumColor: "text-slate-900 dark:text-white",
+                },
+                {
+                  title: "Device Online",
+                  value: overview?.online_total ?? 0,
+                  badge:
+                    overview && overview.total_devices > 0
                       ? `${((overview.online_total / overview.total_devices) * 100).toFixed(1)}%`
-                      : "0%"}
-                  </span>
-                </div>
-                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>
-                    Putih: <strong className="text-emerald-600 dark:text-emerald-400">{overview?.online_putih ?? 0}</strong>
-                  </span>
-                  <span>
-                    Hitam: <strong className="text-emerald-600 dark:text-emerald-400">{overview?.online_hitam ?? 0}</strong>
-                  </span>
-                </div>
-              </div>
-
-              {/* Offline Terkini */}
-              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">
-                    Offline Terkini
-                  </span>
-                  <div className="p-2 rounded-xl bg-rose-500/10 text-rose-500">
-                    <WifiOff className="size-4" />
-                  </div>
-                </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-rose-600 dark:text-rose-400 font-mono">
-                    {overview?.offline_total ?? 0}
-                  </span>
-                  <span className="text-xs text-slate-400">
-                    {overview && overview.total_devices > 0
+                      : "0%",
+                  dotClass: "bg-[#00c875] animate-pulse",
+                  badgeClass: "bg-emerald-500/15 text-[#00a862] dark:text-[#00c875] border-emerald-500/25",
+                  accentBorder: "border-l-[#00c875]",
+                  cardTint: "bg-gradient-to-r from-emerald-500/[0.04] to-transparent",
+                  valueColor: "text-[#00a862] dark:text-[#00c875]",
+                  blackVal: overview?.online_hitam ?? 0,
+                  whiteVal: overview?.online_putih ?? 0,
+                  subNumColor: "text-[#00a862] dark:text-[#00c875]",
+                },
+                {
+                  title: "Device Offline",
+                  value: overview?.offline_total ?? 0,
+                  badge:
+                    overview && overview.total_devices > 0
                       ? `${((overview.offline_total / overview.total_devices) * 100).toFixed(1)}%`
-                      : "0%"}
-                  </span>
-                </div>
-                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                  <span>
-                    Putih: <strong className="text-rose-600 dark:text-rose-400">{overview?.offline_putih ?? 0}</strong>
-                  </span>
-                  <span>
-                    Hitam: <strong className="text-rose-600 dark:text-rose-400">{overview?.offline_hitam ?? 0}</strong>
-                  </span>
-                </div>
-              </div>
+                      : "0%",
+                  dotClass: "bg-[#e2445c]",
+                  badgeClass: "bg-rose-500/15 text-[#e2445c] border-rose-500/25",
+                  accentBorder: "border-l-[#e2445c]",
+                  cardTint: "bg-gradient-to-r from-rose-500/[0.04] to-transparent",
+                  valueColor: "text-[#e2445c]",
+                  blackVal: overview?.offline_hitam ?? 0,
+                  whiteVal: overview?.offline_putih ?? 0,
+                  subNumColor: "text-[#e2445c]",
+                },
+              ].map((card) => (
+                <div
+                  key={card.title}
+                  className={`bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 border-l-4 ${card.accentBorder} ${card.cardTint} rounded-2xl px-4 py-3.5 shadow-2xs space-y-2.5`}
+                >
+                  {/* Full-width top header so title NEVER truncates */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`size-2 rounded-full shrink-0 ${card.dotClass}`} />
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                        {card.title}
+                      </span>
+                    </div>
+                    {card.badge && (
+                      <span
+                        className={`text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-md border shrink-0 ${card.badgeClass}`}
+                      >
+                        {card.badge}
+                      </span>
+                    )}
+                  </div>
 
-              {/* Total Incident Alerts */}
-              <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                    Total Riwayat Insiden
-                  </span>
-                  <div className="p-2 rounded-xl bg-amber-500/10 text-amber-500">
-                    <AlertTriangle className="size-4" />
+                  {/* Bottom row: Big Value (left) + Black/White breakdown (right) */}
+                  <div className="flex items-center justify-between gap-3">
+                    <div
+                      className={`text-3xl font-black tracking-tight leading-none font-mono tabular-nums ${card.valueColor}`}
+                    >
+                      {card.value.toLocaleString()}
+                    </div>
+
+                    <div className="pl-3 border-l border-slate-200/80 dark:border-slate-800 space-y-1 shrink-0 min-w-[112px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
+                          <span className="inline-flex items-center justify-center w-5 h-3.5 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                            <SmartBoxIllustration isWhite={false} className="w-4 h-auto" />
+                          </span>
+                          <span>Black</span>
+                        </span>
+                        <strong className={`text-sm font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                          {card.blackVal.toLocaleString()}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
+                          <span className="inline-flex items-center justify-center w-5 h-3.5 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                            <SmartBoxIllustration isWhite={true} className="w-4 h-auto" />
+                          </span>
+                          <span>White</span>
+                        </span>
+                        <strong className={`text-sm font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                          {card.whiteVal.toLocaleString()}
+                        </strong>
+                      </div>
+                    </div>
                   </div>
                 </div>
-                <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-slate-900 dark:text-white font-mono">
-                    {(overview?.total_incidents ?? 0).toLocaleString()}
+              ))}
+
+              {/* Card 4: Incidents (reacts to Range filter) */}
+              <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 border-l-4 border-l-[#fdab3d] bg-gradient-to-r from-amber-500/[0.04] to-transparent rounded-2xl px-4 py-3.5 shadow-2xs space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="size-2 rounded-full shrink-0 bg-[#fdab3d]" />
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      Incidents
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-md border shrink-0 bg-amber-500/15 text-amber-700 dark:text-[#fdab3d] border-amber-500/25">
+                    Last {rangeKpi.rangeLabel}
                   </span>
-                  <span className="text-xs text-slate-400">Events</span>
                 </div>
-                <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="size-3" /> Sync:
-                  </span>
-                  <span className="font-mono">{overview?.last_sync_wib || "-"}</span>
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-3xl font-black tracking-tight leading-none font-mono tabular-nums text-amber-600 dark:text-[#fdab3d]">
+                    {loadingIncTrend ? "--" : rangeKpi.totalAlerts.toLocaleString()}
+                  </div>
+
+                  <div className="pl-3 border-l border-slate-200/80 dark:border-slate-800 space-y-1 shrink-0 min-w-[112px] text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400 font-semibold">Cellular</span>
+                      <strong className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                        {rangeKpi.cellAlerts.toLocaleString()}
+                      </strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 dark:text-slate-400 font-semibold">DVR / Modem</span>
+                      <strong className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                        {rangeKpi.dvrAlerts + rangeKpi.modemAlerts > 0
+                          ? `${rangeKpi.dvrAlerts}/${rangeKpi.modemAlerts}`
+                          : "0/0"}
+                      </strong>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Trend Toolbar (Rentang Waktu + Resolusi Grafik + Client) */}
-            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Rentang Waktu:
-                </span>
-                <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
-                  {[
-                    { d: 1, l: "24 Jam" },
-                    { d: 3, l: "3 Hari" },
-                    { d: 7, l: "7 Hari" },
-                    { d: 14, l: "14 Hari" },
-                    { d: 30, l: "30 Hari" },
-                  ].map((opt) => (
-                    <button
-                      key={opt.d}
-                      type="button"
-                      onClick={() => setDays(opt.d)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        days === opt.d
-                          ? "bg-[#0073ea] text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                      }`}
-                    >
-                      {opt.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Resolusi Grafik:
-                  </span>
-                  <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setGranularity("hour")}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        granularity === "hour"
-                          ? "bg-[#0073ea] text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                      }`}
-                    >
-                      Per Jam (Hourly)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setGranularity("day")}
-                      className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                        granularity === "day"
-                          ? "bg-[#0073ea] text-white shadow-xs"
-                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                      }`}
-                    >
-                      Per Hari (Daily)
-                    </button>
+            {/* Section 1: Offline & Cause Trend (Full-Width, Overview-style Card Header) */}
+            <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800/70">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="size-9 rounded-xl bg-emerald-500/10 text-[#00c875] flex items-center justify-center shrink-0">
+                    <TrendingUp className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      Offline &amp; Cause Trend
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Track when devices go offline and what caused it — click any point to inspect below
+                    </p>
                   </div>
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs">
-                  <Building2 className="size-3.5 text-slate-400" />
-                  <select
-                    value={selectedClient}
-                    onChange={(e) => {
-                      setSelectedClient(e.target.value);
-                      setPage(1);
-                    }}
-                    className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 outline-none cursor-pointer"
-                  >
-                    <option value="all" className="bg-white dark:bg-slate-900">Semua Client</option>
-                    {clients.map((c) => (
-                      <option key={c} value={c} className="bg-white dark:bg-slate-900">
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* Grafik 1: Tren Populasi Smartbox (Full Width + Focus Modes + Layer Checkboxes + Detailed Tooltip) */}
-            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <TrendingUp className="size-4 text-emerald-500" />
-                    <span>Grafik 1: Tren Populasi Smartbox (Online vs Offline)</span>
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Klik pada titik waktu di grafik untuk mengunci peta &amp; menganalisis daftar perangkat pada jam/hari tersebut.
-                  </p>
-                </div>
-
-                {/* Focus Mode Switcher */}
+                {/* Clean 3-Mode Switcher (replaces 11 noisy checkboxes) */}
                 <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 p-1 rounded-xl border border-slate-200 dark:border-slate-800">
                   <button
                     type="button"
@@ -541,7 +749,18 @@ export default function AnalyticsPage() {
                         : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                     }`}
                   >
-                    Fokus Tren Offline
+                    Offline Trend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyFocusMode("causes")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      focusMode === "causes"
+                        ? "bg-amber-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    Offline Causes
                   </button>
                   <button
                     type="button"
@@ -552,61 +771,16 @@ export default function AnalyticsPage() {
                         : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
                     }`}
                   >
-                    Fokus Tren Online
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyFocusMode("all")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                      focusMode === "all"
-                        ? "bg-[#0073ea] text-white shadow-xs"
-                        : "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    Semua Garis
+                    Online vs Offline
                   </button>
                 </div>
               </div>
 
-              {/* Layer Checkboxes */}
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-slate-500 dark:text-slate-400 font-semibold mr-1">Layer:</span>
-                {[
-                  { key: "total_offline", label: "Total Offline", color: "text-rose-500 border-rose-500/30 bg-rose-500/10" },
-                  { key: "putih_offline", label: "Putih Off", color: "text-pink-500 border-pink-500/30 bg-pink-500/10" },
-                  { key: "hitam_offline", label: "Hitam Off", color: "text-amber-500 border-amber-500/30 bg-amber-500/10" },
-                  { key: "watchdog_relay", label: "Modem RF Surge", color: "text-orange-500 border-orange-500/30 bg-orange-500/10" },
-                  { key: "modem_usb", label: "Modem USB", color: "text-purple-500 border-purple-500/30 bg-purple-500/10" },
-                  { key: "power_battery", label: "Mati Lampu / Baterai", color: "text-yellow-500 border-yellow-500/30 bg-yellow-500/10" },
-                  { key: "signal_loss", label: "Sinyal Drop", color: "text-sky-500 border-sky-500/30 bg-sky-500/10" },
-                  { key: "thermal", label: "Suhu Panas", color: "text-red-400 border-red-400/30 bg-red-400/10" },
-                  { key: "sim_error", label: "Kartu SIM", color: "text-cyan-500 border-cyan-500/30 bg-cyan-500/10" },
-                  { key: "total_online", label: "Total Online", color: "text-emerald-500 border-emerald-500/30 bg-emerald-500/10" },
-                ].map((layer) => (
-                  <label
-                    key={layer.key}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold cursor-pointer select-none transition ${
-                      visibleLayers[layer.key]
-                        ? layer.color
-                        : "text-slate-400 border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 opacity-60"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={Boolean(visibleLayers[layer.key])}
-                      onChange={() => toggleLayer(layer.key)}
-                      className="accent-[#0073ea] size-3 cursor-pointer"
-                    />
-                    <span>{layer.label}</span>
-                  </label>
-                ))}
-              </div>
-
-              {/* Line Chart */}
+              {/* Line Chart (Full Width & Spacious) */}
               <div className="h-[340px] w-full">
                 {loadingTrend ? (
                   <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                    Memuat grafik tren populasi...
+                    Loading trend chart...
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -636,81 +810,81 @@ export default function AnalyticsPage() {
                           const r = raw.reasons || {};
                           const provEntries = Object.entries(raw.providers || {}).filter(([, v]) => Number(v) > 0);
                           const causeRows = [
-                            { label: "Modem RF Surge", val: r.watchdog_relay },
-                            { label: "Mati Lampu/Baterai", val: r.power_battery },
-                            { label: "Sinyal/Paket Data", val: r.signal_loss },
-                            { label: "Modem USB", val: r.modem_usb },
-                            { label: "Suhu Panas (>75°)", val: r.thermal },
-                            { label: "Kartu SIM", val: r.sim_error },
-                            { label: "Mati Mendadak", val: r.silent_cut },
+                            { label: "Agent Down (Host Alive)", val: r.agent_down },
+                            { label: "Watchdog Reboot", val: r.watchdog_relay },
+                            { label: "Power / Voltage Drop", val: r.power_battery },
+                            { label: "Signal / Internet Lost", val: r.signal_loss },
+                            { label: "Modem USB Disconnected", val: r.modem_usb },
+                            { label: "High Temperature (>75°C)", val: r.thermal },
+                            { label: "SIM Not Detected", val: r.sim_error },
+                            { label: "Sudden Offline", val: r.silent_cut },
                           ].filter((c) => c.val && c.val.total > 0);
 
                           return (
-                            <div className="bg-slate-950/95 text-slate-100 border border-slate-700/90 rounded-xl shadow-2xl p-3 text-[11px] max-w-xs space-y-1.5 backdrop-blur-xs">
-                              <div className="font-bold text-sky-400 font-mono border-b border-slate-800 pb-1">
+                            <div className="bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg p-3 text-xs min-w-[210px] max-w-xs space-y-2 backdrop-blur-xs">
+                              <div className="font-bold text-[#0073ea] dark:text-sky-400 font-mono border-b border-slate-100 dark:border-slate-800 pb-1">
                                 {raw.bucket_wib}
                               </div>
-                              <div className="space-y-0.5 font-mono">
-                                <div className="text-rose-400 font-bold">
-                                  Total Offline: {raw.total_offline} device ({raw.putih_offline} Putih, {raw.hitam_offline} Hitam)
-                                </div>
-                                {provEntries.length > 0 && (
-                                  <div className="text-slate-300 text-[10px]">
-                                    SIM Offline: {provEntries.map(([k, v]) => `${k}: ${v}`).join(" | ")}
-                                  </div>
-                                )}
+                              <div className="flex items-center justify-between gap-4 font-mono text-[11px]">
+                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                  Online: {raw.total_online}
+                                </span>
+                                <span className="text-rose-600 dark:text-rose-400 font-bold">
+                                  Offline: {raw.total_offline}
+                                </span>
                               </div>
                               {causeRows.length > 0 && (
-                                <div className="border-t border-slate-800 pt-1.5 space-y-0.5">
+                                <div className="border-t border-slate-100 dark:border-slate-800 pt-1.5 space-y-1">
                                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                                    Akar Masalah (Spesifik):
+                                    Offline Causes
                                   </div>
                                   {causeRows.map((c) => (
-                                    <div key={c.label} className="flex items-center justify-between gap-3 font-mono text-[10px]">
-                                      <span className="text-slate-300">{c.label}</span>
-                                      <span className="text-amber-300 font-semibold">
-                                        {c.val.total} ({c.val.putih}P, {c.val.hitam}H)
+                                    <div key={c.label} className="flex items-center justify-between gap-3 text-[11px]">
+                                      <span className="text-slate-600 dark:text-slate-300">{c.label}</span>
+                                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                        {c.val.total}
                                       </span>
                                     </div>
                                   ))}
                                 </div>
                               )}
-                              <div className="border-t border-slate-800 pt-1.5 font-mono text-emerald-400 font-semibold">
-                                Total Online: {raw.total_online} device ({raw.putih_online} Putih, {raw.hitam_online} Hitam)
-                              </div>
-                              <div className="text-[10px] text-amber-400 font-semibold">
-                                Klik titik ini untuk kunci peta &amp; daftar device
+                              <div className="border-t border-slate-100 dark:border-slate-800 pt-1 text-[10px] text-slate-400">
+                                Click point to inspect devices below
                               </div>
                             </div>
                           );
                         }}
                       />
+                      <Legend wrapperStyle={{ fontSize: "11px" }} />
                       {visibleLayers.total_offline && (
                         <Line type="monotone" dataKey="total_offline" name="Total Offline" stroke="#ef4444" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
                       )}
                       {visibleLayers.putih_offline && (
-                        <Line type="monotone" dataKey="putih_offline" name="Putih Offline" stroke="#f472b6" strokeWidth={1.8} strokeDasharray="4 3" dot={false} />
+                        <Line type="monotone" dataKey="putih_offline" name="White Offline" stroke="#f472b6" strokeWidth={1.8} strokeDasharray="4 3" dot={false} />
                       )}
                       {visibleLayers.hitam_offline && (
-                        <Line type="monotone" dataKey="hitam_offline" name="Hitam Offline" stroke="#fbbf24" strokeWidth={1.8} strokeDasharray="4 3" dot={false} />
+                        <Line type="monotone" dataKey="hitam_offline" name="Black Offline" stroke="#fbbf24" strokeWidth={1.8} strokeDasharray="4 3" dot={false} />
+                      )}
+                      {visibleLayers.agent_down && (
+                        <Line type="monotone" dataKey="agent_down" name="Agent Down" stroke="#0ea5e9" strokeWidth={2} dot={false} />
                       )}
                       {visibleLayers.watchdog_relay && (
-                        <Line type="monotone" dataKey="watchdog_relay" name="Modem RF Surge" stroke="#f97316" strokeWidth={1.5} dot={false} />
+                        <Line type="monotone" dataKey="watchdog_relay" name="Watchdog Reboot" stroke="#f97316" strokeWidth={1.6} dot={false} />
                       )}
                       {visibleLayers.modem_usb && (
-                        <Line type="monotone" dataKey="modem_usb" name="Modem USB" stroke="#a855f7" strokeWidth={1.5} dot={false} />
+                        <Line type="monotone" dataKey="modem_usb" name="Modem USB" stroke="#a855f7" strokeWidth={1.6} dot={false} />
                       )}
                       {visibleLayers.power_battery && (
-                        <Line type="monotone" dataKey="power_battery" name="Mati Lampu / Baterai" stroke="#eab308" strokeWidth={1.5} dot={false} />
+                        <Line type="monotone" dataKey="power_battery" name="Power / Voltage" stroke="#eab308" strokeWidth={1.6} dot={false} />
                       )}
                       {visibleLayers.signal_loss && (
-                        <Line type="monotone" dataKey="signal_loss" name="Sinyal Drop" stroke="#38bdf8" strokeWidth={1.5} dot={false} />
+                        <Line type="monotone" dataKey="signal_loss" name="Signal / Internet" stroke="#3b82f6" strokeWidth={1.6} dot={false} />
                       )}
                       {visibleLayers.thermal && (
-                        <Line type="monotone" dataKey="thermal" name="Suhu Panas" stroke="#fb7185" strokeWidth={1.5} dot={false} />
+                        <Line type="monotone" dataKey="thermal" name="High Temperature" stroke="#fb7185" strokeWidth={1.6} dot={false} />
                       )}
                       {visibleLayers.sim_error && (
-                        <Line type="monotone" dataKey="sim_error" name="Kartu SIM" stroke="#06b6d4" strokeWidth={1.5} dot={false} />
+                        <Line type="monotone" dataKey="sim_error" name="SIM Not Detected" stroke="#06b6d4" strokeWidth={1.6} dot={false} />
                       )}
                       {visibleLayers.total_online && (
                         <Line type="monotone" dataKey="total_online" name="Total Online" stroke="#10b981" strokeWidth={2.5} dot={{ r: 2.5 }} />
@@ -721,21 +895,27 @@ export default function AnalyticsPage() {
               </div>
             </div>
 
-            {/* Grafik 2: Tren Insiden (Full Width) */}
-            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <BarChart3 className="size-4 text-amber-500" />
-                  <span>Grafik 2: Tren Insiden (Cellular, CPU–DVR, CPU–Modem)</span>
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Distribusi alert gangguan per komponen &amp; waktu ({granularity === "hour" ? "Per Jam" : "Per Hari"})
-                </p>
+            {/* Section 2: Component Alerts (Full-Width, Overview-style Card Header) */}
+            <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800/70">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="size-9 rounded-xl bg-amber-500/10 text-[#fdab3d] flex items-center justify-center shrink-0">
+                    <BarChart3 className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      Component Alerts (Cellular, DVR, Modem)
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Hardware alerts breakdown over time ({granularity === "hour" ? "Hourly" : "Daily"})
+                    </p>
+                  </div>
+                </div>
               </div>
               <div className="h-[260px] w-full">
                 {loadingIncTrend ? (
                   <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                    Memuat grafik insiden...
+                    Loading incident chart...
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
@@ -758,25 +938,74 @@ export default function AnalyticsPage() {
                       />
                       <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} width={36} />
                       <Tooltip
-                        contentStyle={{
-                          backgroundColor: "#0f172a",
-                          borderColor: "#334155",
-                          borderRadius: "12px",
-                          fontSize: "11px",
-                          color: "#f8fafc",
+                        content={({ active, payload }) => {
+                          if (!active || !payload || !payload.length) return null;
+                          const pt = payload[0]?.payload;
+                          if (!pt) return null;
+                          const total = (pt.cellular || 0) + (pt.cpu_dvr || 0) + (pt.cpu_modem || 0);
+                          return (
+                            <div className="bg-white/95 dark:bg-slate-900/95 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg p-3 text-xs min-w-[185px] space-y-1.5 backdrop-blur-xs">
+                              <div className="font-bold text-[#0073ea] dark:text-sky-400 font-mono border-b border-slate-100 dark:border-slate-800 pb-1">
+                                {pt.bucket_wib}
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] font-bold">
+                                <span className="text-slate-600 dark:text-slate-300">Total Alerts</span>
+                                <span className="font-mono text-slate-900 dark:text-white">{total}</span>
+                              </div>
+                              <div className="space-y-0.5 text-[11px] font-mono">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-amber-600 dark:text-amber-400">Cellular</span>
+                                  <span>{pt.cellular || 0}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-rose-600 dark:text-rose-400">DVR</span>
+                                  <span>{pt.cpu_dvr || 0}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-purple-600 dark:text-purple-400">Modem USB</span>
+                                  <span>{pt.cpu_modem || 0}</span>
+                                </div>
+                              </div>
+                            </div>
+                          );
                         }}
                       />
                       <Legend wrapperStyle={{ fontSize: "11px" }} />
                       <Bar dataKey="cellular" name="Cellular" stackId="a" fill="#f59e0b" />
-                      <Bar dataKey="cpu_dvr" name="CPU–DVR" stackId="a" fill="#ef4444" />
-                      <Bar dataKey="cpu_modem" name="CPU–Modem" stackId="a" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="cpu_dvr" name="DVR" stackId="a" fill="#ef4444" />
+                      <Bar dataKey="cpu_modem" name="Modem USB" stackId="a" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
               </div>
             </div>
 
-            {/* Interactive Leaflet GIS Map */}
+            {/* Historical Snapshot Indicator (only visible when user clicks an older point on the chart) */}
+            {trendPoints.length > 0 &&
+              selectedBucketUtc &&
+              selectedBucketUtc !== trendPoints[trendPoints.length - 1].bucket_utc && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-blue-500/10 border border-blue-500/25 text-xs">
+                  <span className="text-slate-700 dark:text-slate-200">
+                    Viewing historical snapshot:{" "}
+                    <strong className="font-mono text-[#0073ea] dark:text-[#3894ff]">
+                      {pointDetail?.bucket_wib || selectedBucketUtc}
+                    </strong>{" "}
+                    — Map &amp; Diagnostics table below reflect this time point.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBucketUtc(trendPoints[trendPoints.length - 1].bucket_utc);
+                      setPage(1);
+                    }}
+                    className="px-3 py-1 rounded-lg bg-[#0073ea] hover:bg-[#0060c7] text-white text-[11px] font-semibold transition cursor-pointer"
+                  >
+                    Back to Latest
+                  </button>
+                </div>
+              )}
+
+            {/* Section 3: Full-Width Device Location Map */}
             <FleetGeoMap
               devices={pointDetail?.devices || []}
               bucketLabel={pointDetail?.bucket_wib}
@@ -784,38 +1013,38 @@ export default function AnalyticsPage() {
               onInspectDevice={(dev) => setInspectDevice(dev)}
             />
 
-            {/* Point Detail & Diagnostics Table */}
-            <div className="bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
-                    <span>Detail Perangkat &amp; Diagnosa Root Cause</span>
-                    {pointDetail?.bucket_wib && (
-                      <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border border-blue-500/20">
-                        {pointDetail.bucket_wib}
-                      </span>
-                    )}
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Online: <strong className="text-emerald-500">{pointDetail?.online_count ?? 0}</strong> &bull; Offline:{" "}
-                    <strong className="text-rose-500">{pointDetail?.offline_count ?? 0}</strong> &bull; Menampilkan{" "}
-                    <strong>{filteredDevices.length}</strong> perangkat
-                  </p>
+            {/* Section 4: Full-Width Device List & Root Cause */}
+            <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800/70">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="size-9 rounded-xl bg-indigo-500/10 text-indigo-500 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <Activity className="size-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      Device Diagnostics &amp; Root Cause
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Online: <strong className="text-emerald-500">{pointDetail?.online_count ?? 0}</strong> · Offline:{" "}
+                      <strong className="text-rose-500">{pointDetail?.offline_count ?? 0}</strong> · Showing{" "}
+                      <strong className="text-slate-600 dark:text-slate-200">{filteredDevices.length}</strong> devices
+                    </p>
+                  </div>
                 </div>
 
-                {/* Filters */}
+                {/* Clean Header Filters (Search + Status + Cause) */}
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative">
                     <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      placeholder="Cari Device, Lokasi, Cause..."
+                      placeholder="Search Device, Location, Provider..."
                       value={search}
                       onChange={(e) => {
                         setSearch(e.target.value);
                         setPage(1);
                       }}
-                      className="pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 w-52 focus:outline-hidden focus:ring-2 focus:ring-[#0073ea]/30 focus:border-[#0073ea]"
+                      className="pl-8 pr-3 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 w-56 focus:outline-hidden focus:ring-2 focus:ring-[#0073ea]/30 focus:border-[#0073ea]"
                     />
                   </div>
                   <select
@@ -826,34 +1055,9 @@ export default function AnalyticsPage() {
                     }}
                     className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
                   >
-                    <option value="all" className="bg-white dark:bg-slate-900">Semua Status</option>
+                    <option value="all" className="bg-white dark:bg-slate-900">All Status</option>
                     <option value="OFFLINE" className="bg-white dark:bg-slate-900">Offline</option>
                     <option value="ONLINE" className="bg-white dark:bg-slate-900">Online</option>
-                  </select>
-                  <select
-                    value={boxFilter}
-                    onChange={(e) => {
-                      setBoxFilter(e.target.value as any);
-                      setPage(1);
-                    }}
-                    className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
-                  >
-                    <option value="all" className="bg-white dark:bg-slate-900">Semua Box</option>
-                    <option value="putih" className="bg-white dark:bg-slate-900">Smartbox Putih</option>
-                    <option value="hitam" className="bg-white dark:bg-slate-900">Smartbox Hitam</option>
-                  </select>
-                  <select
-                    value={providerFilter}
-                    onChange={(e) => {
-                      setProviderFilter(e.target.value);
-                      setPage(1);
-                    }}
-                    className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
-                  >
-                    <option value="all" className="bg-white dark:bg-slate-900">Semua Provider</option>
-                    <option value="Telkomsel" className="bg-white dark:bg-slate-900">Telkomsel</option>
-                    <option value="Indosat" className="bg-white dark:bg-slate-900">Indosat</option>
-                    <option value="XL Axiata" className="bg-white dark:bg-slate-900">XL Axiata</option>
                   </select>
                   <select
                     value={causeFilter}
@@ -863,15 +1067,15 @@ export default function AnalyticsPage() {
                     }}
                     className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
                   >
-                    <option value="all" className="bg-white dark:bg-slate-900">Semua Kategori</option>
+                    <option value="all" className="bg-white dark:bg-slate-900">All Causes</option>
                     <option value="agent_down" className="bg-white dark:bg-slate-900">Agent Down (Host Alive)</option>
-                    <option value="watchdog_relay" className="bg-white dark:bg-slate-900">RF Surge / PMIC</option>
-                    <option value="power_battery" className="bg-white dark:bg-slate-900">Power / Undervoltage</option>
-                    <option value="signal_loss" className="bg-white dark:bg-slate-900">Sinyal / Internet</option>
-                    <option value="modem_usb" className="bg-white dark:bg-slate-900">Modem USB</option>
-                    <option value="sim_error" className="bg-white dark:bg-slate-900">SIM Error</option>
-                    <option value="thermal" className="bg-white dark:bg-slate-900">Thermal Overheat</option>
-                    <option value="silent_cut" className="bg-white dark:bg-slate-900">Silent Cut</option>
+                    <option value="watchdog_relay" className="bg-white dark:bg-slate-900">Watchdog Reboot</option>
+                    <option value="power_battery" className="bg-white dark:bg-slate-900">Power / Voltage Drop</option>
+                    <option value="signal_loss" className="bg-white dark:bg-slate-900">Signal / Internet Lost</option>
+                    <option value="modem_usb" className="bg-white dark:bg-slate-900">Modem USB Disconnected</option>
+                    <option value="sim_error" className="bg-white dark:bg-slate-900">SIM Not Detected</option>
+                    <option value="thermal" className="bg-white dark:bg-slate-900">High Temperature</option>
+                    <option value="silent_cut" className="bg-white dark:bg-slate-900">Sudden Offline</option>
                   </select>
                 </div>
               </div>
@@ -882,39 +1086,41 @@ export default function AnalyticsPage() {
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 uppercase text-[11px]">
                       <th className="text-left py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("name")}>
-                        <span className="inline-flex items-center gap-1">Device / Lokasi <ArrowUpDown className="size-3" /></span>
+                        <span className="inline-flex items-center gap-1">Location / Device <ArrowUpDown className="size-3" /></span>
                       </th>
-                      <th className="text-center py-2.5 px-2">Box / Provider</th>
+                      <th className="text-center py-2.5 px-2">Type / Provider</th>
                       <th className="text-center py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("status")}>
                         <span className="inline-flex items-center gap-1">Status <ArrowUpDown className="size-3" /></span>
                       </th>
                       <th className="text-center py-2.5 px-2 cursor-pointer hover:text-[#0073ea]" onClick={() => toggleSort("incident_count")}>
-                        <span className="inline-flex items-center gap-1">Insiden <ArrowUpDown className="size-3" /></span>
+                        <span className="inline-flex items-center gap-1">Incidents (7d) <ArrowUpDown className="size-3" /></span>
                       </th>
-                      <th className="text-left py-2.5 px-2">Diagnosa Root Cause &amp; Evidence</th>
-                      <th className="text-right py-2.5 px-2">Aksi</th>
+                      <th className="text-left py-2.5 px-2">Root Cause &amp; Evidence</th>
+                      <th className="text-right py-2.5 px-2">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
                     {loadingPoint ? (
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-slate-400">
-                          Memuat detail perangkat...
+                          Loading device diagnostics...
                         </td>
                       </tr>
                     ) : pagedDevices.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-slate-400">
-                          Tidak ada perangkat yang cocok dengan filter.
+                          No devices match the selected filters.
                         </td>
                       </tr>
                     ) : (
                       pagedDevices.map((dev) => (
                         <tr key={dev.device_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="py-2.5 px-2 max-w-[260px]">
-                            <div className="font-bold font-mono text-slate-900 dark:text-white">{dev.name}</div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate" title={dev.location}>
-                              {dev.location}
+                            <div className="font-bold text-slate-900 dark:text-white truncate" title={dev.location}>
+                              {dev.location || dev.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              {dev.name}
                             </div>
                           </td>
                           <td className="py-2.5 px-2 text-center whitespace-nowrap">
@@ -926,39 +1132,50 @@ export default function AnalyticsPage() {
                                     : "bg-slate-800 text-slate-100 border-slate-700"
                                 }`}
                               >
-                                {dev.box_type === "putih" ? "Putih" : "Hitam"}
+                                {dev.box_type === "putih" ? "White" : "Black"}
                               </span>
                               <span className="text-[10px] text-slate-400">{dev.provider}</span>
                             </div>
                           </td>
                           <td className="py-2.5 px-2 text-center whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                dev.status === "ONLINE"
-                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
-                                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30"
-                              }`}
-                            >
+                            <div className="inline-flex flex-col items-center gap-0.5">
                               <span
-                                className={`size-1.5 rounded-full ${
-                                  dev.status === "ONLINE" ? "bg-emerald-500" : "bg-rose-500"
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                  dev.status === "ONLINE"
+                                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                                    : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30"
                                 }`}
-                              />
-                              {dev.status}
-                            </span>
+                              >
+                                <span
+                                  className={`size-1.5 rounded-full ${
+                                    dev.status === "ONLINE" ? "bg-emerald-500" : "bg-rose-500"
+                                  }`}
+                                />
+                                {dev.status}
+                              </span>
+                              {dev.status === "OFFLINE" && dev.last_log_wib && dev.last_log_wib !== "-" && (
+                                <span className="text-[10px] font-mono text-slate-400" title="Last telemetry received">
+                                  Since {dev.last_log_wib.replace(" WIB", "")}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2.5 px-2 text-center font-mono font-bold text-slate-700 dark:text-slate-200">
                             {dev.incident_count}
                           </td>
                           <td className="py-2.5 px-2 max-w-[340px]">
-                            <div className="space-y-1">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${getAIOpsBadgeClass(
-                                  dev.evidence?.badge_color
-                                )}`}
+                            <div className="space-y-0.5">
+                              <div
+                                className={`text-xs font-semibold ${
+                                  dev.status === "OFFLINE"
+                                    ? "text-rose-600 dark:text-rose-400"
+                                    : dev.has_offline_history
+                                    ? "text-amber-600 dark:text-amber-400"
+                                    : "text-emerald-600 dark:text-emerald-400"
+                                }`}
                               >
                                 {dev.evidence?.badge || dev.offline_reason}
-                              </span>
+                              </div>
                               <p
                                 className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
                                 title={dev.evidence?.snippet || dev.offline_reason_desc}
@@ -988,7 +1205,7 @@ export default function AnalyticsPage() {
               {totalPages > 1 && (
                 <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                   <span>
-                    Halaman {page} dari {totalPages} ({filteredDevices.length} device)
+                    Page {page} of {totalPages} ({filteredDevices.length} devices)
                   </span>
                   <div className="flex items-center gap-1.5">
                     <button
