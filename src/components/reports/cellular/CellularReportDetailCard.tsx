@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import {
   useCellularReportGatewayDetail,
+  useCellularIncidentEvidence,
   exportCellularDetailPdfUrl,
   downloadReportFile,
 } from "@/store/api/monitoring";
@@ -38,12 +39,48 @@ const formatDurationEn = (dur?: string) => {
     .trim();
 };
 
+const formatMinsToHm = (mins: number) => {
+  const totalM = Math.round(mins || 0);
+  if (totalM <= 0) return "0m";
+  const h = Math.floor(totalM / 60);
+  const m = totalM % 60;
+  if (h === 0) return `${m}m`;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
+};
+
+const getRsrpQuality = (rsrpStr?: string) => {
+  if (!rsrpStr || rsrpStr === "-" || rsrpStr === "N/A") return null;
+  const num = parseFloat(rsrpStr.replace(/[^\d.-]/g, ""));
+  if (isNaN(num) || num === 0) return null;
+  if (num >= -80) return { label: "Excellent", color: "text-[#00c875]" };
+  if (num >= -90) return { label: "Good", color: "text-[#00c875]" };
+  if (num >= -100) return { label: "Fair", color: "text-[#f59e0b]" };
+  return { label: "Poor", color: "text-[#e2445c]" };
+};
+
+const getPingQuality = (pingStr?: string) => {
+  if (!pingStr || pingStr === "-" || pingStr === "N/A") return null;
+  const num = parseFloat(pingStr.replace(/[^\d.]/g, ""));
+  if (isNaN(num) || num <= 0) return null;
+  if (num <= 50) return { label: "Fast", color: "text-[#00c875]" };
+  if (num <= 100) return { label: "Normal", color: "text-blue-600 dark:text-blue-400" };
+  return { label: "Slow", color: "text-[#f59e0b]" };
+};
+
 const formatIncidentEn = (text?: string) => {
   if (!text) return "Normal Operation (No incidents detected)";
   return text
     .replace(
+      /Gateway\s+Offline\s*\/\s*Telemetry\s+Stopped/gi,
+      "Device Offline",
+    )
+    .replace(
+      /Gateway\s+Offline\s*\/\s*Telemetry\s+Disconnected/gi,
+      "Device Offline",
+    )
+    .replace(
       /Komunikasi\s+Port\s+USB\s+Modem\s+dengan\s+CPU\s+Terputus/gi,
-      "Modem USB Port Communication Lost",
+      "Modem USB Disconnected",
     )
     .replace(
       /Koneksi\s+Jaringan\s+Seluler\s+Terputus/gi,
@@ -52,8 +89,10 @@ const formatIncidentEn = (text?: string) => {
     .replace(/Aliran\s+Data\s+Internet\s+Mati/gi, "No Internet Data")
     .replace(
       /Komunikasi\s+Gateway\s+CPU\s+ke\s+NVR\s+Surveillance\s+Terputus/gi,
-      "Gateway CPU to NVR Communication Lost",
+      "Device CPU to DVR Communication Lost",
     )
+    .replace(/Gateway\s+Offline/gi, "Device Offline")
+    .replace(/Gateway\s+CPU/gi, "Device CPU")
     .replace(
       /Kamera\s+Hilang\s+Sinyal\s*\/\s*No\s+Video/gi,
       "Camera Signal Loss / No Video",
@@ -73,8 +112,63 @@ const formatIncidentEn = (text?: string) => {
       /Normal\s+Operation\s*\(No incidents detected\)/gi,
       "Normal Operation (No incidents detected)",
     )
+      .replace(/\[MODEM-CPU:\s*TERPUTUS\]/gi, "(CPU–Modem Disconnected)")
     .replace(/Operasi\s+Normal/gi, "Normal Operation")
     .trim();
+};
+
+const getIncidentSummary = (
+  text?: string,
+  metric?: string,
+): { title: string; subtitle: string } => {
+  const raw = (text || "").toLowerCase();
+  if (raw.includes("sim not detected") || raw.includes("no sim")) {
+    return {
+      title: "SIM Not Detected",
+      subtitle: "SIM card missing or unreadable by modem",
+    };
+  }
+  if (
+    raw.includes("no internet") ||
+    raw.includes("csq 99") ||
+    raw.includes("aliran data")
+  ) {
+    return {
+      title: "No Internet Data",
+      subtitle: "Modem connected, but mobile data or signal lost",
+    };
+  }
+  if (
+    raw.includes("modem-cpu") ||
+    raw.includes("usb port") ||
+    raw.includes("usb communication") ||
+    raw.includes("serial") ||
+    raw.includes("terputus")
+  ) {
+    return {
+      title: "Modem USB Disconnected",
+      subtitle:
+        metric === "cellular"
+          ? "Cellular down because modem USB link was lost"
+          : "Internal USB link between device and modem lost",
+    };
+  }
+  if (raw.includes("voltage") || raw.includes("brownout")) {
+    return {
+      title: "Power Voltage Drop",
+      subtitle: "Unstable power supply or undervoltage detected",
+    };
+  }
+  if (raw.includes("offline") || raw.includes("telemetry")) {
+    return {
+      title: "Device Offline",
+      subtitle: "No data received (power loss or device offline)",
+    };
+  }
+  return {
+    title: cleanIncidentTitle(text),
+    subtitle: "Click to inspect root cause & evidence",
+  };
 };
 
 const cleanIncidentTitle = (text?: string) => {
@@ -190,246 +284,160 @@ const parseIncidentEvidence = (event: any, gatewayData?: any) => {
     `${event.title || ""} ${event.description || ""} ${event.cause || ""} ${event.category || ""} ${event.metric || ""}`.toLowerCase();
 
   const startTimeStr = event.start_time || "the incident onset";
+  const realProvider = gatewayData?.provider || "-";
+  const realSignal = gatewayData?.avg_rsrp || "-";
+  const realSimStatus = gatewayData?.sim_status || "-";
+  const realModem = gatewayData?.modem || "-";
+  const rawEvidence = event.description || event.cause || event.title || "-";
 
   // 1. Hardware USB CPU–Modem communication loss
   if (
     raw.includes("modem-cpu") ||
     raw.includes("usb port") ||
+    raw.includes("usb communication") ||
     raw.includes("serial") ||
     raw.includes("option") ||
     raw.includes("driver") ||
     raw.includes("terputus")
   ) {
     return {
-      scope: "CPU – Modem Communication",
+      scope: "CPU – Modem",
       scopeBadgeClass:
         "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
-      detectionSystem: "Internal Hardware Interface",
-      detectedCondition:
-        "Communication lost between Gateway Processor and Cellular Modem",
-      title: formatIncidentEn(
-        event.title ||
-          event.description ||
-          "Modem USB Port Communication Lost ([MODEM-CPU: TERPUTUS])",
-      ),
-      triggerContext: `At ${startTimeStr}, internal communication between the gateway CPU and cellular modem was lost ([MODEM-CPU: TERPUTUS]). While the gateway remained powered on, the modem was unreachable until the connection recovered.`,
+      title: "Modem USB Disconnected",
+      triggerContext: `At ${startTimeStr}, internal USB communication between the device CPU and cellular modem (${realModem}) was lost. While the device remained powered on, the modem was unreachable until the link recovered.`,
       metrics: [
+        { label: "Modem", value: realModem, status: "default" },
+        { label: "Interface", value: "Internal USB", status: "default" },
+        { label: "Modem Status", value: "Disconnected", status: "danger" },
         {
-          label: "Interface",
-          value: "Internal USB",
-          status: "default",
-        },
-        {
-          label: "CPU Status",
-          value: "Normal",
-          status: "success",
-        },
-        {
-          label: "Modem Status",
-          value: "Disconnected",
-          status: "danger",
-        },
-        {
-          label: "Connection",
-          value: "Lost",
-          status: "danger",
+          label: "Status",
+          value: event.status === "Active" ? "Ongoing" : "Recovered",
+          status: event.status === "Active" ? "danger" : "success",
         },
       ],
       rootCauseReason:
-        "The gateway processor temporarily lost communication with the built-in cellular modem module. While the device remained powered on, it was unable to send commands or transfer data through the modem.",
+        "The device processor temporarily lost serial/USB communication with the built-in cellular modem module, typically due to USB bus reset, loose cable/module contact, or modem power drop.",
       impact:
-        "Cellular transmission was temporarily interrupted until internal communication recovered.",
+        "Cellular transmission was interrupted until internal CPU–Modem USB communication recovered.",
+      rawEvidence,
     };
   }
 
-  // 2. Total Gateway Offline
+  // 2. SIM Card issues
   if (
-    raw.includes("gateway offline") ||
-    raw.includes("telemetry disconnected") ||
-    raw.includes("telemetry stopped") ||
-    raw.includes("power") ||
-    raw.includes("offline")
-  ) {
-    return {
-      scope: "Cellular / Carrier Network",
-      scopeBadgeClass:
-        "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30",
-      detectionSystem: "Central Monitoring System",
-      detectedCondition:
-        "Gateway device stopped responding / No data received for over 1 hour",
-      title: formatIncidentEn(
-        event.title ||
-          event.description ||
-          "Gateway Offline / Telemetry Disconnected",
-      ),
-      triggerContext: `At ${startTimeStr}, the gateway stopped sending all telemetry data and became unreachable. No heartbeats were received by the central platform until power or network recovered.`,
-      metrics: [
-        {
-          label: "Provider",
-          value: gatewayData?.provider || "Telkomsel",
-          status: "default",
-        },
-        {
-          label: "Last Signal",
-          value: gatewayData?.network_avg_rsrp
-            ? `${gatewayData.network_avg_rsrp} dBm`
-            : "-75 dBm",
-          status: "default",
-        },
-        {
-          label: "SIM Status",
-          value: gatewayData?.sim_status || "Active",
-          status: "success",
-        },
-        {
-          label: "Connection",
-          value: "Disconnected",
-          status: "danger",
-        },
-      ],
-      rootCauseReason:
-        "The gateway stopped transmitting data entirely to the central monitoring platform, typically indicating a site electrical power outage or an unplugged power adapter.",
-      impact:
-        "Data transmission and device telemetry were paused during this outage window.",
-    };
-  }
-
-  // 3. SIM Card issues
-  if (
-    raw.includes("sim") ||
-    raw.includes("cpin") ||
+    raw.includes("sim not detected") ||
     raw.includes("no sim") ||
+    raw.includes("cpin") ||
     raw.includes("kartu")
   ) {
     return {
-      scope: "Cellular / Carrier Network",
+      scope: "Cellular Connection",
       scopeBadgeClass:
         "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30",
-      detectionSystem: "SIM Card Interface",
-      detectedCondition: "SIM card not detected by modem",
-      title: formatIncidentEn(
-        event.title || event.description || "SIM Card Not Detected",
-      ),
-      triggerContext: `At ${startTimeStr}, the modem failed to detect a valid SIM card (+CPIN: NOT INSERTED), preventing the gateway from registering on the cellular operator network.`,
+      title: "SIM Not Detected",
+      triggerContext: `At ${startTimeStr}, the modem failed to detect a valid SIM card, preventing the device from registering on the mobile operator network.`,
       metrics: [
-        {
-          label: "Provider",
-          value: "No SIM",
-          status: "default",
-        },
-        {
-          label: "Modem Status",
-          value: "Normal",
-          status: "success",
-        },
-        {
-          label: "SIM Status",
-          value: "Not Detected",
-          status: "danger",
-        },
-        {
-          label: "Connection",
-          value: "No Service",
-          status: "danger",
-        },
+        { label: "Provider", value: "No SIM", status: "danger" },
+        { label: "Modem", value: realModem, status: "default" },
+        { label: "SIM Status", value: "Not Detected", status: "danger" },
+        { label: "Connection", value: "No Service", status: "danger" },
       ],
       rootCauseReason:
-        "The modem was unable to establish contact with the SIM card chip, typically caused by physical vibration or loose placement in the SIM tray.",
+        "The modem could not read the SIM card chip — typically caused by a missing SIM, oxidized contacts, or loose placement in the SIM tray.",
       impact:
         "The device could not authenticate on the cellular network during this period.",
+      rawEvidence,
     };
   }
 
-  // 4. BTS Signal Quality
+  // 3. No Internet Data / CSQ 99
   if (
-    raw.includes("signal") ||
-    raw.includes("rsrp") ||
-    raw.includes("csq") ||
-    raw.includes("blankspot") ||
-    raw.includes("bts")
+    raw.includes("no internet") ||
+    raw.includes("csq 99") ||
+    raw.includes("aliran data") ||
+    raw.includes("csq")
   ) {
     return {
-      scope: "Cellular / Carrier Network",
+      scope: "Cellular Connection",
       scopeBadgeClass:
         "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30",
-      detectionSystem: "Cellular Signal Interface",
-      detectedCondition: "Carrier signal dropped below normal operating level",
-      title: formatIncidentEn(
-        event.title || event.description || "Cellular Signal Warning",
-      ),
-      triggerContext: `At ${startTimeStr}, cellular radio signal dropped to critical levels (RSRP < -115 dBm), causing data transmission delays and connection instability.`,
+      title: "No Internet Data",
+      triggerContext: `At ${startTimeStr}, the cellular modem remained connected to the device, but mobile data flow stopped (no carrier service / CSQ 99) until the session reconnected.`,
       metrics: [
+        { label: "Provider", value: realProvider, status: "default" },
+        { label: "Avg Signal", value: realSignal, status: "default" },
+        { label: "SIM Status", value: realSimStatus, status: "default" },
         {
-          label: "Provider",
-          value: gatewayData?.provider || "Telkomsel",
-          status: "default",
-        },
-        {
-          label: "Signal",
-          value: gatewayData?.network_avg_rsrp
-            ? `${gatewayData.network_avg_rsrp} dBm`
-            : "Critical Drop",
-          status: "danger",
-        },
-        {
-          label: "SIM Status",
-          value: gatewayData?.sim_status || "Active",
-          status: "success",
-        },
-        {
-          label: "Connection",
-          value: "Weak Signal",
-          status: "warning",
+          label: "Data Flow",
+          value: event.status === "Active" ? "No Data" : "Recovered",
+          status: event.status === "Active" ? "danger" : "success",
         },
       ],
       rootCauseReason:
-        "The device experienced weak radio signal coverage from the operator's cell tower, causing elevated transmission retries and unstable connectivity.",
+        "Carrier mobile data session dropped (PPP/QMI disconnect), temporary BTS coverage loss, or inactive/depleted SIM data quota.",
       impact:
-        "Slower data transmission speeds and potential momentary packet loss.",
+        "Cellular internet transmission was paused until the carrier data connection re-established.",
+      rawEvidence,
     };
   }
 
-  // 5. Default Network Disruption
+  // 4. Device Offline
+  if (
+    raw.includes("gateway offline") ||
+    raw.includes("device offline") ||
+    raw.includes("telemetry disconnected") ||
+    raw.includes("telemetry stopped") ||
+    raw.includes("offline")
+  ) {
+    return {
+      scope: "Device / Power",
+      scopeBadgeClass:
+        "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
+      title: "Device Offline",
+      triggerContext: `At ${startTimeStr}, the device stopped sending telemetry to the central platform until power or connectivity recovered.`,
+      metrics: [
+        { label: "Provider", value: realProvider, status: "default" },
+        { label: "Avg Signal", value: realSignal, status: "default" },
+        { label: "SIM Status", value: realSimStatus, status: "default" },
+        {
+          label: "Connection",
+          value: event.status === "Active" ? "Offline" : "Recovered",
+          status: event.status === "Active" ? "danger" : "success",
+        },
+      ],
+      rootCauseReason:
+        "The device stopped transmitting data entirely, typically indicating a site power outage or complete loss of connectivity.",
+      impact:
+        "Telemetry and cellular monitoring were paused during this window.",
+      rawEvidence,
+    };
+  }
+
+  // 5. Default Cellular Network Disruption
   return {
-    scope: "Cellular / Carrier Network",
+    scope: "Cellular Connection",
     scopeBadgeClass:
       "bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30",
-    detectionSystem: "Mobile Network Interface",
-    detectedCondition: "Cellular operator data transmission interrupted",
-    title: formatIncidentEn(
+    title: cleanIncidentTitle(
       event.title || event.description || "Cellular Network Disconnected",
     ),
-    triggerContext: `At ${startTimeStr}, the cellular data connection was interrupted by the operator network, temporarily pausing data transfer until the session reconnected.`,
+    triggerContext: `At ${startTimeStr}, the cellular data connection was interrupted before reconnecting automatically.`,
     metrics: [
-      {
-        label: "Provider",
-        value: gatewayData?.provider || "Telkomsel",
-        status: "default",
-      },
-      {
-        label: "Last Signal",
-        value: gatewayData?.network_avg_rsrp
-          ? `${gatewayData.network_avg_rsrp} dBm`
-          : "-75 dBm",
-        status: "default",
-      },
-      {
-        label: "SIM Status",
-        value: gatewayData?.sim_status || "Active",
-        status: "success",
-      },
+      { label: "Provider", value: realProvider, status: "default" },
+      { label: "Avg Signal", value: realSignal, status: "default" },
+      { label: "SIM Status", value: realSimStatus, status: "default" },
       {
         label: "Connection",
-        value: event.status === "Active" ? "Offline" : "Recovered",
+        value: event.status === "Active" ? "Disconnected" : "Recovered",
         status: event.status === "Active" ? "danger" : "success",
       },
     ],
-    rootCauseReason: formatIncidentEn(
-      event.cause ||
-        "The cellular data connection was temporarily suspended by the carrier before returning to normal service.",
-    ),
+    rootCauseReason:
+      "The cellular data connection was temporarily interrupted by the mobile network before returning to normal service.",
     impact:
       "Data packets were temporarily delayed until the cellular connection re-established.",
+    rawEvidence,
   };
 };
 
@@ -445,14 +453,21 @@ const IncidentDetailModal: React.FC<IncidentDetailModalProps> = ({
   onClose,
 }) => {
   const evidence = parseIncidentEvidence(incident, gatewayData);
+  const { data: liveEvidence, isLoading: isLoadingEvidence } =
+    useCellularIncidentEvidence(
+      gatewayData?.id,
+      incident?.start_time,
+      incident?.end_time,
+    );
+
   const isStillActive =
+    incident.status === "Active" ||
     incident.end_time === "-" ||
     incident.end_time?.toLowerCase().includes("sekarang") ||
-    incident.end_time?.toLowerCase().includes("present");
+    incident.end_time?.toLowerCase().includes("present") ||
+    incident.end_time?.toLowerCase().includes("ongoing");
 
-  const fullTitle = cleanIncidentTitle(
-    incident.title || incident.description || evidence.title,
-  );
+  const sysLogs = liveEvidence?.system_logs || [];
 
   return (
     <div
@@ -460,142 +475,113 @@ const IncidentDetailModal: React.FC<IncidentDetailModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 flex flex-col mx-4"
+        className="bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-xl w-full max-h-[88vh] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header (Clean, No Subtitle) */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/50">
-          <div className="flex items-center gap-2.5">
-            <div className="size-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-xs">
-              <AlertTriangle className="size-4" />
+        {/* 1. Clean Header: Title, Scope & Status */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-base text-slate-900 dark:text-white leading-tight">
+                {evidence.title}
+              </h3>
+              {isStillActive ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-[#e2445c] animate-pulse shrink-0">
+                  Active
+                </span>
+              ) : (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[#00c875] shrink-0">
+                  Resolved
+                </span>
+              )}
             </div>
-            <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-              Incident Details
-            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              {evidence.scope}
+              {gatewayData?.location ? ` · ${gatewayData.location}` : ""}
+            </p>
           </div>
           <button
             onClick={onClose}
-            className="size-8 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+            className="size-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0"
             title="Close"
           >
             <X className="size-4" />
           </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 space-y-4">
-          {/* 1. Category & Title Banner */}
-          <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${evidence.scopeBadgeClass}`}
-              >
-                {evidence.scope}
+        {/* 2. Scrollable Body: Time Strip + Cause + Last Telemetry Data + Real System Log Evidence */}
+        <div className="p-5 space-y-4 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
+          {/* Compact 3-Column Time Strip */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800/70">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block">
+                Start
               </span>
-              {isStillActive ? (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-[#e2445c] border border-rose-500/30 animate-pulse">
-                  <span className="size-1.5 rounded-full bg-rose-500" />
-                  Active Outage
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-[#00c875] border border-emerald-500/30">
-                  <span className="size-1.5 rounded-full bg-emerald-500" />
-                  Resolved
-                </span>
-              )}
-            </div>
-            <h4 className="font-bold text-sm md:text-base text-slate-900 dark:text-white">
-              {fullTitle}
-            </h4>
-          </div>
-
-          {/* 2. Timeline Grid */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800/60">
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block">
-                Start Time
-              </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 font-mono mt-1 block">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100 font-mono mt-0.5 block">
                 {incident.start_time || "-"}
               </span>
             </div>
-            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800/60">
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block">
-                End Time
+            <div className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800/70">
+              <span className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold block">
+                End
               </span>
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200 font-mono mt-1 block">
-                {isStillActive ? "Present" : incident.end_time || "-"}
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100 font-mono mt-0.5 block">
+                {isStillActive ? "Ongoing" : incident.end_time || "-"}
               </span>
             </div>
-            <div className="p-3.5 rounded-xl bg-amber-500/10 dark:bg-amber-500/10 border border-amber-500/20">
-              <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium block">
-                Total Duration
+            <div className="px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20">
+              <span className="text-[10px] uppercase tracking-wider text-amber-600 dark:text-amber-400 font-semibold block">
+                Duration
               </span>
-              <span className="text-xs font-extrabold text-[#f59e0b] font-mono mt-1 block">
+              <span className="text-xs font-extrabold text-[#f59e0b] font-mono mt-0.5 block">
                 {formatDurationEn(incident.duration)}
               </span>
             </div>
           </div>
 
-          {/* 3. Pre-Incident Context & Trigger Condition */}
-          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800/70 space-y-3">
-            <div className="flex items-center gap-2">
-              <History className="size-4 text-blue-500 shrink-0" />
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                Pre-Incident Context &amp; Trigger Condition
-              </span>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              {evidence.triggerContext}
-            </p>
-
-            {/* Last Recorded State at Incident Onset (Snapshot Parameter Penting) */}
-            {evidence.metrics && evidence.metrics.length > 0 && (
-              <div className="pt-2.5 border-t border-slate-200/60 dark:border-slate-800/60">
-                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block mb-2">
-                  Device State at Incident
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {evidence.metrics.map((m: any, idx: number) => (
-                    <div
-                      key={idx}
-                      className="p-2.5 rounded-lg bg-white dark:bg-[#070e1d] border border-slate-200/80 dark:border-slate-800/80 shadow-2xs"
-                    >
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium block truncate">
-                        {m.label}
-                      </span>
-                      <span
-                        className={`text-xs font-bold font-mono mt-0.5 block truncate ${
-                          m.status === "danger"
-                            ? "text-[#e2445c]"
-                            : m.status === "warning"
-                              ? "text-[#f59e0b]"
-                              : m.status === "success"
-                                ? "text-[#00c875]"
-                                : "text-slate-800 dark:text-slate-200"
-                        }`}
-                        title={m.value}
-                      >
-                        {m.value}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+          {/* Real Structured Evidence (matching Cellular Menu style — zero made-up prose) */}
+          <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#081020] border border-slate-200/80 dark:border-slate-700/70 text-xs font-mono text-slate-700 dark:text-slate-300 break-words leading-relaxed">
+            <span className="font-sans font-bold text-slate-500 dark:text-slate-400 mr-1.5">
+              Evidence:
+            </span>
+            {isLoadingEvidence
+              ? "Loading incident evidence..."
+              : liveEvidence?.evidence_summary ||
+                formatIncidentEn(evidence.rawEvidence)}
           </div>
 
-          {/* 4. Cause & Root Cause Analysis (At the bottom, simple & to the point) */}
-          <div className="p-4 rounded-xl bg-rose-500/[0.06] dark:bg-rose-500/[0.1] border border-rose-500/20">
-            <div className="flex items-center gap-2 mb-2">
-              <AlertCircle className="size-4 text-rose-500 shrink-0" />
-              <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
-                Root Cause &amp; System Analysis
+          {/* System Logs (Real Cellular/Modem Logs around Incident Window) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                System Logs
               </span>
+              {sysLogs.length > 0 && (
+                <span className="text-[10px] font-mono text-slate-400">
+                  {sysLogs.length} log {sysLogs.length === 1 ? "line" : "lines"}
+                </span>
+              )}
             </div>
-            <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-              {evidence.rootCauseReason}
-            </p>
+            <div className="p-3 rounded-xl bg-slate-900 dark:bg-[#070e1d] border border-slate-800 text-[11px] font-mono space-y-1.5 max-h-48 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-700">
+              {sysLogs.length > 0 ? (
+                sysLogs.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className={`break-words leading-relaxed ${
+                      item.is_error
+                        ? "text-rose-400 font-semibold"
+                        : "text-slate-300"
+                    }`}
+                  >
+                    {item.line}
+                  </div>
+                ))
+              ) : (
+                <div className="text-slate-300 break-words leading-relaxed">
+                  {formatIncidentEn(evidence.rawEvidence)}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -894,6 +880,42 @@ export const CellularReportDetailCard: React.FC<
     });
   }, [rangeFilteredEvents, dailyViewMetric]);
 
+  // Exact deduplicated incident count per tab so Tab Bar always shows real difference
+  const tabEventCounts = useMemo(() => {
+    const countFor = (target: "cpu_modem" | "cellular") => {
+      const seen = new Set<string>();
+      let n = 0;
+      rangeFilteredEvents.forEach((ev) => {
+        const metric = (ev.metric || "").toLowerCase().trim();
+        let match = false;
+        if (target === "cellular") {
+          match =
+            metric === "cellular" ||
+            (metric !== "cpu_modem" &&
+              (getIncidentScope(ev) === "both" ||
+                getIncidentScope(ev) === "cellular"));
+        } else {
+          match =
+            metric === "cpu_modem" ||
+            (metric !== "cellular" &&
+              (getIncidentScope(ev) === "both" ||
+                getIncidentScope(ev) === "cpu_modem"));
+        }
+        if (!match) return;
+        const timeKey = `${(ev.start_time || "").trim()}|${(ev.end_time || "").trim()}`;
+        if (!seen.has(timeKey)) {
+          seen.add(timeKey);
+          n++;
+        }
+      });
+      return n;
+    };
+    return {
+      cpu_modem: countFor("cpu_modem"),
+      cellular: countFor("cellular"),
+    };
+  }, [rangeFilteredEvents]);
+
   // Extract distinct dates from metric-matched events for dropdown
   const uniqueDates = useMemo(() => {
     const set = new Set<string>();
@@ -1111,13 +1133,13 @@ export const CellularReportDetailCard: React.FC<
         data?.network_offline ||
         `${Math.floor(totalNetDownMin / 60)}h ${Math.round(totalNetDownMin % 60)}m`,
       networkOfflinePct: `${(100.0 - avgNetSr).toFixed(1)}%`,
-      eventsCount: rangeFilteredEvents.length,
+      eventsCount: metricMatchedEvents.length,
     };
   }, [
     selectedBarDay,
     activeDailyBreakdown,
     filteredEvents,
-    rangeFilteredEvents.length,
+    metricMatchedEvents.length,
     data,
     periodInfo.effectivePeriodStr,
   ]);
@@ -1166,7 +1188,7 @@ export const CellularReportDetailCard: React.FC<
       <div className="bg-white dark:bg-[#070e1d] text-slate-800 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-xl p-8 flex items-center justify-center">
         <div className="flex items-center gap-3 text-slate-500 text-sm">
           <div className="size-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          <span>Loading gateway performance data...</span>
+          <span>Loading device performance data...</span>
         </div>
       </div>
     );
@@ -1175,7 +1197,7 @@ export const CellularReportDetailCard: React.FC<
   if (!data) {
     return (
       <div className="bg-white dark:bg-[#070e1d] rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-xl p-6 text-center text-slate-500 dark:text-slate-400 text-sm">
-        Performance data for gateway {gatewayId} not found.
+        Performance data for device {gatewayId} not found.
       </div>
     );
   }
@@ -1186,27 +1208,24 @@ export const CellularReportDetailCard: React.FC<
 
   return (
     <div className="bg-white dark:bg-[#070e1d] text-slate-800 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-xl p-4 sm:p-5 space-y-4 font-sans transition-all duration-300">
-      {/* 1. Header with Gateway Location & Status */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800/80">
-        <div className="flex items-center gap-2.5">
-          <div className="size-7 rounded-lg bg-blue-500/15 border border-blue-500/25 flex items-center justify-center text-blue-600 dark:text-blue-400">
-            <FileSpreadsheet className="size-4" />
-          </div>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
-            Detail Device &ndash; {d.location || d.id}
+      {/* 1. Clean Minimal Header */}
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800/80">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
+            {d.location || d.id}
           </h2>
           <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${
               isOffline
-                ? "bg-rose-500/15 dark:bg-rose-500/20 text-[#e2445c] border-rose-500/30"
-                : "bg-[#00c875]/15 dark:bg-[#00c875]/20 text-[#00c875] border-[#00c875]/30"
+                ? "bg-rose-500/15 text-[#e2445c]"
+                : "bg-[#00c875]/15 text-[#00c875]"
             }`}
           >
             {d.status}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportPdf}
@@ -1216,21 +1235,21 @@ export const CellularReportDetailCard: React.FC<
                 ? "bg-blue-500/20 text-[#0073ea] dark:text-[#00d2ff] border-blue-500/40 cursor-wait"
                 : "bg-blue-500/10 hover:bg-blue-500/20 text-[#0073ea] dark:text-[#00d2ff] border-blue-500/30 cursor-pointer active:scale-95"
             }`}
-            title="Export Device Detail to PDF"
+            title="Export Device Report to PDF"
           >
             {isExportingPdf ? (
               <Loader2 className="size-3.5 animate-spin" />
             ) : (
               <FileDown className="size-3.5" />
             )}
-            <span>{isExportingPdf ? "Exporting..." : "Export"}</span>
+            <span>{isExportingPdf ? "Exporting..." : "Export PDF"}</span>
           </button>
 
           {onClose && (
             <button
               onClick={onClose}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
-              title="Close Details"
+              title="Close"
             >
               <X className="size-4" />
             </button>
@@ -1238,651 +1257,529 @@ export const CellularReportDetailCard: React.FC<
         </div>
       </div>
 
-      {/* 2. Top Section: Gateway Isometric Illustration & 10 KPI Metric Cards */}
+      {/* 2. Top Section: Device Profile & Bento Grid */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-stretch">
-        <div className="xl:col-span-4 bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row xl:flex-row gap-4 items-center sm:items-start xl:items-start justify-between shadow-xs">
-          <div className="flex flex-col items-center justify-center shrink-0 pt-1">
-            <SmartBoxIsometricIllustration isWhite={isWhite} />
-          </div>
-
-          <div className="flex-1 min-w-0 space-y-2 w-full">
-            <div>
+        {/* Left Column (xl:col-span-4): Clean Device Profile */}
+        <div className="xl:col-span-4 bg-white dark:bg-[#0a1224] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-4 flex flex-col justify-between gap-4 shadow-xs">
+          {/* Top Identity: SmartBox Illustration + Full Location Name */}
+          <div className="flex items-center gap-3.5">
+            <div className="shrink-0">
+              <SmartBoxIsometricIllustration isWhite={isWhite} />
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
               <h3
-                className="text-lg font-bold text-slate-900 dark:text-white tracking-wide leading-tight truncate"
+                className="text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-2"
                 title={d.location}
               >
                 {d.location}
               </h3>
-              <p
-                className="text-xs text-slate-500 dark:text-slate-400 font-mono font-medium truncate"
-                title={d.id}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className="text-[11px] text-slate-500 dark:text-slate-400 font-mono"
+                  title={d.id}
+                >
+                  {d.id}
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">&middot;</span>
+                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  {isWhite ? "SmartBox White" : "SmartBox Black"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom 2x3 Spec Grid */}
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 pt-3.5 border-t border-slate-100 dark:border-slate-800/80">
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-semibold">
+                Client
+              </div>
+              <div
+                className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate mt-0.5"
+                title={d.customer || "-"}
               >
-                {d.id}
-              </p>
+                {d.customer || "-"}
+              </div>
             </div>
 
-            <div className="space-y-1 text-xs text-slate-600 dark:text-slate-300 font-normal pt-1">
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  Type
-                </span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium">
-                  : {d.type}
-                </span>
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-semibold">
+                Provider
               </div>
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  Modem
-                </span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium">
-                  : {d.modem}
-                </span>
+              <div
+                className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate mt-0.5"
+                title={d.provider || "-"}
+              >
+                {d.provider || "-"}
               </div>
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  Provider
-                </span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium">
-                  : {d.provider}
-                </span>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-semibold">
+                Modem
               </div>
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  No. SIM Card
-                </span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-mono">
-                  : {d.sim_number}
-                </span>
+              <div
+                className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5"
+                title={d.modem || "-"}
+              >
+                {d.modem || "-"}
               </div>
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  SIM Status
-                </span>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-semibold">
+                SIM Status
+              </div>
+              <div className="flex items-center gap-1.5 mt-0.5">
                 <span
-                  className={`text-[11px] font-medium ${
+                  className={`size-2 rounded-full shrink-0 ${
+                    isOffline || (d.sim_status || "").toLowerCase() !== "active"
+                      ? "bg-[#e2445c]"
+                      : "bg-[#00c875]"
+                  }`}
+                />
+                <span
+                  className={`text-xs font-semibold truncate ${
                     isOffline || (d.sim_status || "").toLowerCase() !== "active"
                       ? "text-[#e2445c]"
                       : "text-[#00c875]"
                   }`}
                 >
-                  : {isOffline ? "Offline" : d.sim_status}
+                  {isOffline ? "Offline" : d.sim_status || "-"}
                 </span>
               </div>
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  Remaining Quota
-                </span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium font-mono">
-                  :{" "}
-                  {d.quota_main_gb !== undefined && d.quota_main_gb !== null
-                    ? `${d.quota_main_gb} GB`
-                    : "-"}
-                </span>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-semibold">
+                IP Address
               </div>
-              <div className="grid grid-cols-[80px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">
-                  IP Address
-                </span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-mono">
-                  : {d.ip_address}
-                </span>
+              <div
+                className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5"
+                title={d.ip_address || "-"}
+              >
+                {d.ip_address || "-"}
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 dark:text-slate-500 font-semibold">
+                SIM Card No.
+              </div>
+              <div
+                className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 truncate mt-0.5"
+                title={d.sim_number || "-"}
+              >
+                {d.sim_number || "-"}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column (xl:col-span-8): 10 KPI Metric Cards */}
-        <div className="xl:col-span-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-          {/* Card 1: Periode */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300">
-                <Calendar className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                Period
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                {cellularMetrics.periodStr}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {cellularMetrics.periodHoursStr}
-              </div>
-            </div>
+        {/* Right Column (xl:col-span-8): Lively 2+4 Bento Grid */}
+        <div className="xl:col-span-8 flex flex-col gap-3">
+          {/* Row 1: 2 Hero Bento Cards (CPU–Modem vs Cellular Network) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
+            {/* Hero Bento 1: CPU – Modem */}
+            {(() => {
+              const ok = parseFloat(cellularMetrics.successRate || "0") >= 98.0;
+              return (
+                <div className="bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/70 dark:border-blue-800/40 rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="size-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <Cpu className="size-4.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                          CPU – Modem
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          Device to Modem
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-2xl font-extrabold tracking-tight tabular-nums leading-none ${
+                          ok
+                            ? "text-emerald-600 dark:text-[#00c875]"
+                            : "text-rose-600 dark:text-[#e2445c]"
+                        }`}
+                      >
+                        {cellularMetrics.successRate}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mt-1">
+                        SLA
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-white dark:bg-[#0a1224]/90 border border-emerald-200/60 dark:border-emerald-800/40 px-3 py-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Uptime
+                      </div>
+                      <div className="text-sm font-bold text-emerald-600 dark:text-[#00c875] tabular-nums mt-0.5">
+                        {cellularMetrics.cpuModemUptime}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-white dark:bg-[#0a1224]/90 border border-rose-200/60 dark:border-rose-800/40 px-3 py-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Downtime
+                      </div>
+                      <div className="text-sm font-bold text-rose-600 dark:text-[#e2445c] tabular-nums mt-0.5">
+                        {cellularMetrics.cpuModemOffline}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Hero Bento 2: Cellular Network */}
+            {(() => {
+              const ok =
+                parseFloat(cellularMetrics.networkUptimePct || "0") >= 98.0;
+              return (
+                <div className="bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/70 dark:border-teal-800/40 rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="size-9 rounded-xl bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                        <Radio className="size-4.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                          Cellular Connection
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                          SIM &amp; Mobile Internet
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-2xl font-extrabold tracking-tight tabular-nums leading-none ${
+                          ok
+                            ? "text-emerald-600 dark:text-[#00c875]"
+                            : "text-rose-600 dark:text-[#e2445c]"
+                        }`}
+                      >
+                        {cellularMetrics.networkUptimePct}
+                      </div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mt-1">
+                        SLA
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl bg-white dark:bg-[#0a1224]/90 border border-emerald-200/60 dark:border-emerald-800/40 px-3 py-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Uptime
+                      </div>
+                      <div className="text-sm font-bold text-emerald-600 dark:text-[#00c875] tabular-nums mt-0.5">
+                        {cellularMetrics.networkUptime}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-white dark:bg-[#0a1224]/90 border border-rose-200/60 dark:border-rose-800/40 px-3 py-2">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                        Downtime
+                      </div>
+                      <div className="text-sm font-bold text-rose-600 dark:text-[#e2445c] tabular-nums mt-0.5">
+                        {cellularMetrics.networkOffline}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
-          {/* Card 2: CPU – Modem Uptime */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <Cpu className="size-3.5" />
+          {/* Row 2: 4 Clean Bento Telemetry Tiles */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {/* Tile 1: Period */}
+            <div className="bg-white dark:bg-[#0a1224] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-3.5 flex flex-col justify-between shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Period
+                </span>
+                <div className="size-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
+                  <Calendar className="size-3.5" />
+                </div>
               </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                CPU – Modem Uptime
-              </span>
+              <div className="mt-2.5">
+                <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                  {cellularMetrics.periodStr}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  {cellularMetrics.periodHoursStr}
+                </div>
+              </div>
             </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#00c875] leading-tight">
-                {cellularMetrics.cpuModemUptime}
-              </div>
-              <div className="text-[11px] font-semibold text-[#00c875] mt-0.5">
-                {cellularMetrics.cpuModemUptimePct}
-              </div>
-            </div>
-          </div>
 
-          {/* Card 3: CPU – Modem Downtime */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-rose-500/15 flex items-center justify-center text-[#e2445c]">
-                <XCircle className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                CPU – Modem Downtime
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#e2445c] leading-tight">
-                {cellularMetrics.cpuModemOffline}
-              </div>
-              <div className="text-[11px] font-semibold text-[#e2445c] mt-0.5">
-                {cellularMetrics.cpuModemOfflinePct}
-              </div>
-            </div>
-          </div>
+            {/* Tile 2: Avg Signal & Ping */}
+            {(() => {
+              const rsrpQual = getRsrpQuality(d.avg_rsrp);
+              const hasPing =
+                d.avg_response_time &&
+                d.avg_response_time !== "-" &&
+                d.avg_response_time !== "N/A";
+              return (
+                <div className="bg-white dark:bg-[#0a1224] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-3.5 flex flex-col justify-between shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                      Avg Signal
+                    </span>
+                    <div className="size-7 rounded-lg bg-blue-500/12 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                      <Signal className="size-3.5" />
+                    </div>
+                  </div>
+                  <div className="mt-2.5">
+                    <div className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight tabular-nums leading-tight">
+                      {d.avg_rsrp || "-"}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {rsrpQual ? (
+                        <span className={`font-semibold ${rsrpQual.color}`}>
+                          {rsrpQual.label}
+                        </span>
+                      ) : (
+                        <span>{isOffline ? "Last Recorded" : "-"}</span>
+                      )}
+                      {hasPing ? ` · ${d.avg_response_time}` : ""}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
-          {/* Card 4: CPU – Modem Success Rate */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <CheckCircle2 className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                CPU Success Rate
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div
-                className={`text-sm font-bold leading-tight ${
-                  parseFloat(cellularMetrics.successRate || "0") >= 98.0
-                    ? "text-[#00c875]"
-                    : "text-[#e2445c]"
-                }`}
-              >
-                {cellularMetrics.successRate}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {cellularMetrics.successRateChecks}
-              </div>
-            </div>
-          </div>
+            {/* Tile 3: Modem Temp */}
+            {(() => {
+              const tempNum = parseFloat(
+                String(d.avg_modem_temp || "").replace(/[^\d.]/g, ""),
+              );
+              const isHigh = !isNaN(tempNum) && tempNum >= 65;
+              return (
+                <div className="bg-white dark:bg-[#0a1224] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-3.5 flex flex-col justify-between shadow-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                      Avg Modem Temp
+                    </span>
+                    <div
+                      className={`size-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        isHigh
+                          ? "bg-rose-500/12 text-[#e2445c]"
+                          : "bg-orange-500/12 text-orange-500"
+                      }`}
+                    >
+                      <Thermometer className="size-3.5" />
+                    </div>
+                  </div>
+                  <div className="mt-2.5">
+                    <div
+                      className={`text-base font-extrabold tracking-tight tabular-nums leading-tight ${
+                        isHigh
+                          ? "text-[#e2445c]"
+                          : "text-slate-900 dark:text-white"
+                      }`}
+                    >
+                      {d.avg_modem_temp || "-"}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                      {(d.temp_range || "-").replace(/Suhu/gi, "Temperature")}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
-          {/* Card 5: Avg Signal (RSRP) - Moved here from Card 8 */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-blue-500/15 flex items-center justify-center text-[#0073ea]">
-                <Signal className="size-3.5" />
+            {/* Tile 4: Total Incidents (synced with active tab) */}
+            <div className="bg-white dark:bg-[#0a1224] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl p-3.5 flex flex-col justify-between shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                  Total Incidents
+                </span>
+                <div className="size-7 rounded-lg bg-amber-500/15 text-[#f59e0b] flex items-center justify-center shrink-0">
+                  <AlertCircle className="size-3.5" />
+                </div>
               </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                Avg Signal (RSRP)
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                {isOffline ? "-" : d.avg_rsrp || "-"}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 6: Network Uptime */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <Radio className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                Network Uptime
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#00c875] leading-tight">
-                {cellularMetrics.networkUptime}
-              </div>
-              <div className="text-[11px] font-semibold text-[#00c875] mt-0.5">
-                {cellularMetrics.networkUptimePct}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 7: Network Downtime */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-rose-500/15 flex items-center justify-center text-[#e2445c]">
-                <XCircle className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                Network Downtime
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#e2445c] leading-tight">
-                {cellularMetrics.networkOffline}
-              </div>
-              <div className="text-[11px] font-semibold text-[#e2445c] mt-0.5">
-                {cellularMetrics.networkOfflinePct}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 8: Network Success Rate - Replaces Avg Response Time, placed where Avg Signal was */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-teal-500/15 flex items-center justify-center text-[#00c875]">
-                <CheckCircle2 className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                Network Success Rate
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div
-                className={`text-sm font-bold leading-tight ${
-                  parseFloat(cellularMetrics.networkUptimePct || "0") >= 98.0
-                    ? "text-[#00c875]"
-                    : "text-[#e2445c]"
-                }`}
-              >
-                {cellularMetrics.networkUptimePct}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {cellularMetrics.successRateChecks}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 9: Avg Modem Temperature */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-rose-500/15 flex items-center justify-center text-[#e2445c]">
-                <Thermometer className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                Avg Modem Temp
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                {isOffline ? "-" : d.avg_modem_temp || "-"}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {isOffline ? "Gateway Offline" : d.temp_range}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 10: Total Incidents */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-amber-500/15 flex items-center justify-center text-[#f59e0b]">
-                <AlertCircle className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">
-                Total Incidents
-              </span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#f59e0b] leading-tight">
-                {cellularMetrics.eventsCount}{" "}
-                {cellularMetrics.eventsCount === 1 ? "incident" : "incidents"}
+              <div className="mt-2.5">
+                <div className="text-base font-extrabold text-[#f59e0b] tracking-tight tabular-nums leading-tight">
+                  {cellularMetrics.eventsCount}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {dailyViewMetric === "cpu_modem" ? "CPU – Modem" : "Cellular Connection"}
+                  {selectedBarDay !== null ? " · Selected Date" : ""}
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 2.5 DUAL METRIC SELECTOR: CPU-MODEM vs CELLULAR / NETWORK */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-3.5">
-        {/* Tab 1: CPU - Modem */}
-        <button
-          type="button"
-          onClick={() => setDailyViewMetric("cpu_modem")}
-          className={`p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer relative overflow-hidden ${
-            dailyViewMetric === "cpu_modem"
-              ? "bg-blue-600 dark:bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-600/30 ring-2 ring-blue-300 dark:ring-blue-400"
-              : "bg-slate-100/90 dark:bg-[#0d1829] border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-blue-400/70 opacity-80 hover:opacity-100 shadow-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div
-                className={`size-10 rounded-lg flex items-center justify-center shrink-0 ${
+      {/* 3. Unified Tabbed Detail Card (Tab Bar + Daily Uptime & Downtime + Breakdown & Incidents) */}
+      <div className="bg-white dark:bg-[#0a1224] border border-slate-200/90 dark:border-slate-800/90 rounded-2xl overflow-hidden shadow-xs">
+        {/* Card Header: 2-Tab Bar */}
+        <div className="p-2 bg-slate-50/90 dark:bg-[#070e1d]/70 border-b border-slate-200/90 dark:border-slate-800/90">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setDailyViewMetric("cpu_modem")}
+              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                dailyViewMetric === "cpu_modem"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-800/60"
+              }`}
+            >
+              <Cpu className="size-4 shrink-0" />
+              <span>CPU – Modem</span>
+              <span
+                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums ${
                   dailyViewMetric === "cpu_modem"
-                    ? "bg-white/20 text-white shadow-xs"
-                    : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
                 }`}
               >
-                <Cpu className="size-5" />
-              </div>
-              <div>
-                <h4
-                  className={`font-extrabold text-sm flex items-center gap-2 ${
-                    dailyViewMetric === "cpu_modem"
-                      ? "text-white"
-                      : "text-slate-900 dark:text-white"
-                  }`}
-                >
-                  <span>1. CPU – Modem Communication</span>
-                  {dailyViewMetric === "cpu_modem" ? (
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-blue-700 uppercase tracking-wide shadow-xs">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                      Click to View
-                    </span>
-                  )}
-                </h4>
-                <p
-                  className={`text-[11px] mt-0.5 font-medium ${
-                    dailyViewMetric === "cpu_modem"
-                      ? "text-blue-100"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                >
-                  Internal Hardware Bus & Serial Port Communication
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <div
-                className={`font-mono text-xl font-black ${
-                  dailyViewMetric === "cpu_modem"
-                    ? "text-white drop-shadow-xs"
-                    : "text-blue-600 dark:text-blue-400"
-                }`}
-              >
-                {cellularMetrics.cpuModemUptimePct}
-              </div>
-              <div
-                className={`text-[10px] font-semibold tracking-wider uppercase font-mono ${
-                  dailyViewMetric === "cpu_modem"
-                    ? "text-blue-100"
-                    : "text-slate-500"
-                }`}
-              >
-                Success Rate
-              </div>
-            </div>
-          </div>
-          <div
-            className={`mt-3 pt-2.5 border-t flex items-center justify-between text-xs ${
-              dailyViewMetric === "cpu_modem"
-                ? "border-blue-400/40 text-blue-50"
-                : "border-slate-200/80 dark:border-slate-800/80 text-slate-500 dark:text-slate-400"
-            }`}
-          >
-            <span>
-              Uptime:{" "}
-              <strong
-                className={`font-mono px-1.5 py-0.5 rounded ${
-                  dailyViewMetric === "cpu_modem"
-                    ? "bg-blue-700/80 text-white font-bold"
-                    : "text-emerald-600 dark:text-emerald-400"
-                }`}
-              >
-                {cellularMetrics.cpuModemUptime}
-              </strong>
-            </span>
-            <span>
-              Downtime:{" "}
-              <strong
-                className={`font-mono px-1.5 py-0.5 rounded ${
-                  dailyViewMetric === "cpu_modem"
-                    ? "bg-rose-500 text-white font-bold"
-                    : "text-rose-600 dark:text-rose-400"
-                }`}
-              >
-                {cellularMetrics.cpuModemOffline}
-              </strong>
-            </span>
-          </div>
-        </button>
+                {tabEventCounts.cpu_modem}
+              </span>
+            </button>
 
-        {/* Tab 2: Cellular / Network */}
-        <button
-          type="button"
-          onClick={() => setDailyViewMetric("cellular")}
-          className={`p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer relative overflow-hidden ${
-            dailyViewMetric === "cellular"
-              ? "bg-teal-600 dark:bg-teal-600 text-white border-teal-500 shadow-lg shadow-teal-600/30 ring-2 ring-teal-300 dark:ring-teal-400"
-              : "bg-slate-100/90 dark:bg-[#0d1829] border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-teal-400/70 opacity-80 hover:opacity-100 shadow-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div
-                className={`size-10 rounded-lg flex items-center justify-center shrink-0 ${
+            <button
+              type="button"
+              onClick={() => setDailyViewMetric("cellular")}
+              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                dailyViewMetric === "cellular"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-800/60"
+              }`}
+            >
+              <Wifi className="size-4 shrink-0" />
+              <span>Cellular Connection</span>
+              <span
+                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full tabular-nums ${
                   dailyViewMetric === "cellular"
-                    ? "bg-white/20 text-white shadow-xs"
-                    : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
                 }`}
               >
-                <Wifi className="size-5" />
-              </div>
-              <div>
-                <h4
-                  className={`font-extrabold text-sm flex items-center gap-2 ${
-                    dailyViewMetric === "cellular"
-                      ? "text-white"
-                      : "text-slate-900 dark:text-white"
-                  }`}
-                >
-                  <span>2. Cellular / Carrier Network</span>
-                  {dailyViewMetric === "cellular" ? (
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-teal-700 uppercase tracking-wide shadow-xs">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                      Click to View
-                    </span>
-                  )}
-                </h4>
-                <p
-                  className={`text-[11px] mt-0.5 font-medium ${
-                    dailyViewMetric === "cellular"
-                      ? "text-teal-100"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                >
-                  Carrier BTS Signal, SIM Card & Cellular Data Service
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <div
-                className={`font-mono text-xl font-black ${
-                  dailyViewMetric === "cellular"
-                    ? "text-white drop-shadow-xs"
-                    : "text-teal-600 dark:text-teal-400"
-                }`}
-              >
-                {cellularMetrics.networkUptimePct}
-              </div>
-              <div
-                className={`text-[10px] font-semibold tracking-wider uppercase font-mono ${
-                  dailyViewMetric === "cellular"
-                    ? "text-teal-100"
-                    : "text-slate-500"
-                }`}
-              >
-                Success Rate
-              </div>
-            </div>
+                {tabEventCounts.cellular}
+              </span>
+            </button>
           </div>
-          <div
-            className={`mt-3 pt-2.5 border-t flex items-center justify-between text-xs ${
-              dailyViewMetric === "cellular"
-                ? "border-teal-400/40 text-teal-50"
-                : "border-slate-200/80 dark:border-slate-800/80 text-slate-500 dark:text-slate-400"
-            }`}
-          >
-            <span>
-              Uptime:{" "}
-              <strong
-                className={`font-mono px-1.5 py-0.5 rounded ${
-                  dailyViewMetric === "cellular"
-                    ? "bg-teal-700/80 text-white font-bold"
-                    : "text-emerald-600 dark:text-emerald-400"
-                }`}
-              >
-                {cellularMetrics.networkUptime}
-              </strong>
-            </span>
-            <span>
-              Downtime:{" "}
-              <strong
-                className={`font-mono px-1.5 py-0.5 rounded ${
-                  dailyViewMetric === "cellular"
-                    ? "bg-rose-500 text-white font-bold"
-                    : "text-rose-600 dark:text-rose-400"
-                }`}
-              >
-                {cellularMetrics.networkOffline}
-              </strong>
-            </span>
-          </div>
-        </button>
-      </div>
+        </div>
 
-      {/* 3. Bottom Section: Left Column (Timeline + Daily SLA Breakdown) & Right Column (Incident History) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-        {/* Left Column (lg:col-span-6): Stack of Daily Status Timeline Card & Daily SLA Breakdown Table Card */}
-        <div className="lg:col-span-6 space-y-3.5">
-          {/* Top Card: Daily Status Timeline */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 shadow-xs">
-            {/* Header with Title & Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60">
-              <div className="flex items-center gap-2">
+        {/* Card Body: Daily Uptime & Downtime (Full Width) + Daily Breakdown & Incident History Below */}
+        <div className="p-4 space-y-4">
+          {/* Full-Width Daily Uptime & Downtime Card (compact sleek proportions matching Report DVR) */}
+          <div className="bg-white dark:bg-[#0b1325] border border-slate-200/80 dark:border-slate-800/80 rounded-xl p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div className="flex items-baseline gap-2">
                 <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                  Daily Status Timeline:{" "}
+                  Daily Uptime &amp; Downtime:{" "}
                   {dailyViewMetric === "cpu_modem"
                     ? "CPU – Modem"
-                    : "Cellular / Network"}{" "}
-                  ({periodInfo.effectivePeriodStr})
+                    : "Cellular Connection"}
                 </h4>
-                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                  {periodInfo.endDay - periodInfo.startDay + 1} Days
+                <span className="text-[11px] text-slate-400">
+                  ({periodInfo.effectivePeriodStr})
                 </span>
               </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-300">
-                <span className="flex items-center gap-1.5">
+
+              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-[#00c875]" />
-                  Online
+                  Uptime
                 </span>
-                <span className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-[#e2445c]" />
-                  Incident / Offline
+                  Downtime
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-blue-500" />
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-[#0073ea]" />
                   Today
                 </span>
               </div>
             </div>
 
-            {/* Daily Bar Chart Card with Date Labels on TOP and Bars on BOTTOM */}
-            <div className="mt-3.5 p-3.5 rounded-xl bg-white dark:bg-[#070e1d] border border-slate-200/90 dark:border-slate-800/80 shadow-xs">
+            {/* Daily Bar Chart */}
+            <div>
               {/* Dynamic Columns Grid */}
               <div
-                className="grid gap-1 sm:gap-1.5 items-end pt-1"
+                className="grid gap-1.5"
                 style={{
                   gridTemplateColumns: `repeat(${dailyStatusList.length}, minmax(0, 1fr))`,
                 }}
               >
                 {dailyStatusList.map((item) => {
                   const isSelected = selectedBarDay === item.day;
-                  const barColor =
-                    item.status === "offline"
-                      ? "bg-[#e2445c] hover:bg-[#ff4d6d]"
-                      : (item.status as string) === "warning"
-                        ? "bg-[#f59e0b] hover:bg-[#fbbf24]"
-                        : "bg-[#00c875] hover:bg-[#05e287]";
+                  const hasData = !item.isFuture && item.isInRange;
 
                   return (
                     <div
                       key={item.day}
                       onClick={() => {
-                        if (item.isFuture) return;
+                        if (!hasData) return;
                         handleSelectDay(item.day, item.dateKey);
                       }}
-                      onMouseEnter={() => !item.isFuture && setHoveredDay(item)}
+                      onMouseEnter={() => hasData && setHoveredDay(item)}
                       onMouseLeave={() => setHoveredDay(null)}
-                      className={`flex flex-col items-center gap-2 ${
-                        item.isFuture
-                          ? "cursor-default"
-                          : "cursor-pointer group"
+                      className={`flex flex-col items-center gap-1 ${
+                        hasData ? "cursor-pointer group" : "cursor-default"
                       }`}
                       title={
-                        item.isFuture
+                        !hasData
                           ? `${item.fullDate}`
-                          : `${item.fullDate}: ${
-                              item.status === "offline"
-                                ? "Incident / Offline"
-                                : "Online Normal"
-                            }`
+                          : `${item.fullDate}: Uptime ${item.uptimePct}%`
                       }
                     >
                       {/* 1. DATE LABELS ON TOP */}
                       <span
-                        className={`text-[9px] sm:text-[10px] font-mono block leading-none transition-all select-none ${
+                        className={`text-[10px] font-mono leading-none px-1 py-0.5 rounded select-none ${
                           item.isToday
-                            ? "font-extrabold text-blue-600 dark:text-blue-400 bg-blue-500/20 px-1 py-0.5 rounded ring-1 ring-blue-500/50 scale-110 shadow-xs"
+                            ? "bg-blue-500/15 text-[#0073ea] dark:text-blue-400 font-bold"
                             : isSelected
-                              ? "font-bold text-amber-500 dark:text-amber-400 bg-amber-500/20 px-1 py-0.5 rounded ring-1 ring-amber-500/50 scale-110"
-                              : item.isFuture
-                                ? "text-slate-400 dark:text-slate-600 opacity-60"
-                                : "text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200"
+                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold"
+                              : hasData
+                                ? "text-slate-600 dark:text-slate-300 font-semibold"
+                                : "text-slate-400/70"
                         }`}
                       >
                         {item.dayNumStr}
                       </span>
 
-                      {/* 2. BARS UNDERNEATH (FILLED ACCORDING TO DATE FILTER, REMAINING ARE EMPTY) */}
-                      <div className="w-full h-20 sm:h-24 bg-slate-100 dark:bg-slate-900/60 rounded-md p-0.5 flex flex-col justify-end border border-slate-200/60 dark:border-slate-800/60">
-                        {!item.isFuture && item.isInRange ? (
-                          <div
-                            className={`w-full h-full rounded-xs overflow-hidden flex flex-col justify-end transition-all duration-200 ${
-                              item.isToday
-                                ? "ring-2 ring-blue-500 shadow-md shadow-blue-500/35"
-                                : ""
-                            } ${
-                              isSelected
-                                ? "ring-2 ring-amber-400 shadow-md shadow-amber-400/35 scale-105"
-                                : "group-hover:scale-105"
-                            }`}
-                          >
-                            {/* Downtime (Red segment on top) */}
+                      {/* 2. COMPACT PROPORTIONAL BARS (h-14 matching Report DVR) */}
+                      <div
+                        className={`w-full h-14 rounded-md overflow-hidden flex flex-col transition-all ${
+                          hasData ? "group-hover:brightness-105" : ""
+                        } ${
+                          isSelected
+                            ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-[#0b1325]"
+                            : item.isToday && hasData
+                              ? "ring-1 ring-blue-500"
+                              : ""
+                        }`}
+                      >
+                        {hasData ? (
+                          <>
                             {item.visualDownPct > 0 && (
                               <div
                                 style={{ height: `${item.visualDownPct}%` }}
-                                className="w-full bg-[#e2445c] hover:bg-[#ff4d6d] transition-all duration-200 shrink-0 rounded-t-xs"
+                                className="w-full bg-[#e2445c] shrink-0"
                                 title={`Downtime: ${item.downtimePct}% (${item.totalDurationStr})`}
                               />
                             )}
-                            {/* Uptime (Green segment at bottom) */}
                             {item.visualUpPct > 0 && (
                               <div
-                                style={{ height: `${item.visualUpPct}%` }}
-                                className="w-full flex-1 bg-[#00c875] hover:bg-[#05e287] transition-all duration-200 shrink-0"
+                                className="w-full flex-1 bg-[#00c875]"
                                 title={`Uptime: ${item.uptimePct}%`}
                               />
                             )}
-                          </div>
+                          </>
                         ) : (
-                          <div className="w-full h-1 bg-slate-200/40 dark:bg-slate-800/40 rounded-xs mb-0.5" />
+                          <div className="w-full h-full bg-slate-100 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 rounded-md" />
                         )}
                       </div>
                     </div>
@@ -1891,7 +1788,7 @@ export const CellularReportDetailCard: React.FC<
               </div>
 
               {/* Hover / Selected Day Real-Time Info Bar */}
-              <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/70 flex items-center justify-between text-xs min-h-7.5">
+              <div className="mt-2.5 flex items-center justify-between text-[11px] min-h-5">
                 {hoveredDay ? (
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -1952,77 +1849,59 @@ export const CellularReportDetailCard: React.FC<
             </div>
           </div>
 
-          {/* Bottom Card: Daily SLA Breakdown Table (Directly underneath the timeline card) */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 shadow-xs">
-            {/* Header: Title, Active Selection Badge & Metric Toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60">
-              <div className="flex items-center gap-2">
-                <div className="size-6 rounded-md bg-blue-500/15 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                  <FileSpreadsheet className="size-3.5" />
-                </div>
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Daily SLA Breakdown:</span>
-                  <span
-                    className={
-                      dailyViewMetric === "cpu_modem"
-                        ? "text-blue-600 dark:text-blue-400"
-                        : "text-teal-600 dark:text-teal-400"
-                    }
-                  >
+          {/* 4. Bottom 2-Column Section: Daily Breakdown (Left) & Incident History (Right) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            {/* Left Column (lg:col-span-6): Daily Breakdown */}
+            <div className="lg:col-span-6 bg-slate-50/70 dark:bg-[#070e1d]/70 border border-slate-200/80 dark:border-slate-800/80 rounded-xl p-4 flex flex-col">
+              {/* Clean Header */}
+              <div className="min-h-[36px] pb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/60">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Daily Breakdown:{" "}
                     {dailyViewMetric === "cpu_modem"
                       ? "CPU – Modem"
-                      : "Cellular / Network"}
+                      : "Cellular Connection"}
+                  </h4>
+              {selectedBarDay !== null && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full">
+                  <span>
+                    {selectedBarDay < 10
+                      ? `0${selectedBarDay}`
+                      : selectedBarDay}{" "}
+                    {periodInfo.monthStr}
                   </span>
-                </h4>
-                {selectedBarDay !== null ? (
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 dark:bg-blue-500/20 px-2 py-0.5 rounded-full border border-blue-500/30">
-                    <span>
-                      Date{" "}
-                      {selectedBarDay < 10
-                        ? `0${selectedBarDay}`
-                        : selectedBarDay}{" "}
-                      {periodInfo.monthStr}
-                    </span>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSelectDay(null);
-                      }}
-                      className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                      title="Show all days"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </span>
-                ) : (
-                  <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                    {activeDailyBreakdown.length} Days
-                  </span>
-                )}
-              </div>
-
-              {/* SLA Target Note */}
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                Target SLA:{" "}
-                <strong className="text-slate-700 dark:text-slate-300">
-                  98.0%
-                </strong>
-              </div>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelectDay(null);
+                    }}
+                    className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    title="Show all days"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              )}
             </div>
 
-            {/* Table (Columns: Date, Uptime (Mins), Downtime (Mins), Success Rate, SLA Status) */}
-            <div className="overflow-x-auto mt-2 max-h-72 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+              Target SLA: <strong className="text-slate-700 dark:text-slate-300">98.0%</strong>
+            </div>
+          </div>
+
+            {/* Table (Columns: Date, Uptime, Downtime, SLA, Status) */}
+            <div className="overflow-x-auto mt-2.5 max-h-[420px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700 rounded-lg border border-slate-200/70 dark:border-slate-800/70 bg-white dark:bg-[#0a1224]">
               <table className="w-full text-left text-xs border-collapse">
-                <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#0a1224] shadow-xs">
-                  <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/60 font-semibold">
-                    <th className="py-2 px-3">Date</th>
-                    <th className="py-2 px-3 text-right">Uptime (Mins)</th>
-                    <th className="py-2 px-3 text-right">Downtime (Mins)</th>
-                    <th className="py-2 px-3 text-right">Success Rate</th>
-                    <th className="py-2 px-3 text-center">SLA Status</th>
+                <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#0c162b]">
+                  <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/80 font-semibold">
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3 text-right">Uptime</th>
+                    <th className="py-2.5 px-3 text-right">Downtime</th>
+                    <th className="py-2.5 px-3 text-right">SLA</th>
+                    <th className="py-2.5 px-3 text-center">Status</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/40 text-[11px]">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 text-xs">
                   {displayedBreakdown.map((row) => {
                     const isCpu = dailyViewMetric === "cpu_modem";
                     const upMin = isCpu
@@ -2042,6 +1921,18 @@ export const CellularReportDetailCard: React.FC<
                       status === "Achieved" ||
                       sr >= 98.0;
                     const isSelected = selectedBarDay === row.day;
+                    const srColor =
+                      sr >= 98.0
+                        ? "text-emerald-600 dark:text-[#00c875]"
+                        : sr >= 80.0
+                          ? "text-amber-600 dark:text-[#f59e0b]"
+                          : "text-rose-600 dark:text-[#e2445c]";
+                    const barColor =
+                      sr >= 98.0
+                        ? "bg-[#00c875]"
+                        : sr >= 80.0
+                          ? "bg-[#f59e0b]"
+                          : "bg-[#e2445c]";
 
                     return (
                       <tr
@@ -2054,36 +1945,63 @@ export const CellularReportDetailCard: React.FC<
                         }
                         className={`transition-colors cursor-pointer ${
                           isSelected
-                            ? "bg-blue-500/10 dark:bg-blue-500/20 font-medium"
-                            : "hover:bg-slate-100/80 dark:hover:bg-slate-800/30"
+                            ? "bg-blue-50/90 dark:bg-blue-500/15"
+                            : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
                         }`}
-                        title="Click to select this date"
+                        title="Click to filter this date"
                       >
-                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap">
-                          {row.date} ({row.day_name})
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            {row.date}
+                          </span>
+                          <span className="ml-1.5 text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+                            {row.day_name}
+                          </span>
                         </td>
-                        <td className="py-2 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                          {upMin.toLocaleString("en-US")}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-semibold">
-                          {downMin > 0 ? (
-                            <span className="text-rose-600 dark:text-rose-400">
-                              {downMin.toLocaleString("en-US")}
+                        <td
+                          className="py-2.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap"
+                          title={`${upMin.toLocaleString("en-US")} minutes`}
+                        >
+                          {upMin > 0 ? (
+                            <span className="text-emerald-600 dark:text-[#00c875]">
+                              {formatMinsToHm(upMin)}
                             </span>
                           ) : (
-                            <span className="text-slate-400">0</span>
+                            <span className="text-slate-400">0m</span>
                           )}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
-                          {sr.toFixed(1)}%
+                        <td
+                          className="py-2.5 px-3 text-right tabular-nums font-semibold whitespace-nowrap"
+                          title={`${downMin.toLocaleString("en-US")} minutes`}
+                        >
+                          {downMin > 0 ? (
+                            <span className="text-rose-600 dark:text-[#e2445c]">
+                              {formatMinsToHm(downMin)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">0m</span>
+                          )}
                         </td>
-                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <div className="hidden sm:block w-12 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${barColor}`}
+                                style={{ width: `${Math.min(100, Math.max(0, sr))}%` }}
+                              />
+                            </div>
+                            <span className={`tabular-nums font-bold ${srColor}`}>
+                              {sr.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           {isSuccess ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-[#00c875]">
                               Achieved
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c]">
                               Not Achieved
                             </span>
                           )}
@@ -2097,38 +2015,39 @@ export const CellularReportDetailCard: React.FC<
                         colSpan={5}
                         className="py-6 text-center text-slate-500 dark:text-slate-400 text-xs"
                       >
-                        No daily SLA breakdown data available for the selected
-                        date.
+                        No daily breakdown data available for the selected date.
                       </td>
                     </tr>
                   )}
                 </tbody>
                 {displayedSummary && (
-                  <tfoot className="sticky bottom-0 z-10 bg-slate-200/90 dark:bg-[#070e1d] font-bold text-[11px] border-t-2 border-slate-300 dark:border-slate-700 shadow-md">
+                  <tfoot className="sticky bottom-0 z-10 bg-slate-100 dark:bg-[#0c162b] font-bold text-xs border-t border-slate-200 dark:border-slate-700">
                     <tr>
-                      <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <span className="text-blue-600 dark:text-blue-400 mr-1.5">
-                          Total:
+                          Total
                         </span>
-                        {displayedSummary.count} Days (
-                        {displayedSummary.totalObs.toLocaleString("en-US")}m)
+                        <span className="font-semibold text-slate-500 dark:text-slate-400 text-[11px]">
+                          {displayedSummary.count} Days (
+                          {formatMinsToHm(displayedSummary.totalObs)})
+                        </span>
                       </td>
-                      <td className="py-2 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400">
-                        {displayedSummary.totalUptime.toLocaleString("en-US")}
+                      <td className="py-2.5 px-3 text-right tabular-nums text-emerald-600 dark:text-[#00c875] whitespace-nowrap">
+                        {formatMinsToHm(displayedSummary.totalUptime)}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono text-rose-600 dark:text-rose-400">
-                        {displayedSummary.totalDowntime.toLocaleString("en-US")}
+                      <td className="py-2.5 px-3 text-right tabular-nums text-rose-600 dark:text-[#e2445c] whitespace-nowrap">
+                        {formatMinsToHm(displayedSummary.totalDowntime)}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono text-slate-900 dark:text-white">
+                      <td className="py-2.5 px-3 text-right tabular-nums text-slate-900 dark:text-white">
                         {displayedSummary.avgSuccessRate.toFixed(1)}%
                       </td>
-                      <td className="py-2 px-3 text-center">
+                      <td className="py-2.5 px-3 text-center">
                         {displayedSummary.isSuccess ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-[#00c875]">
                             Achieved
                           </span>
                         ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c]">
                             Not Achieved
                           </span>
                         )}
@@ -2138,45 +2057,31 @@ export const CellularReportDetailCard: React.FC<
                 )}
               </table>
             </div>
-          </div>
         </div>
 
-        {/* Right Column (lg:col-span-6): Restored Standalone Incident History */}
-        <div className="lg:col-span-6 bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 flex flex-col justify-between shadow-xs">
+        {/* Right Column (lg:col-span-6): Incident History */}
+        <div className="lg:col-span-6 bg-slate-50/70 dark:bg-[#070e1d]/70 border border-slate-200/80 dark:border-slate-800/80 rounded-xl p-4 flex flex-col justify-between">
           <div>
-            {/* Header: Title matching active top card metric & Date Dropdown */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60">
+            {/* Clean Header */}
+            <div className="min-h-[36px] pb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/60">
               <div className="flex items-center gap-2">
-                <div className="size-6 rounded-md bg-amber-500/15 flex items-center justify-center text-[#f59e0b]">
-                  <Clock className="size-3.5" />
-                </div>
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                  <span>Incident History:</span>
-                  <span
-                    className={
-                      dailyViewMetric === "cpu_modem"
-                        ? "text-blue-600 dark:text-blue-400"
-                        : "text-teal-600 dark:text-teal-400"
-                    }
-                  >
-                    {dailyViewMetric === "cpu_modem"
-                      ? "CPU – Modem"
-                      : "Cellular / Network"}
-                  </span>
+                <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                  Incident History:{" "}
+                  {dailyViewMetric === "cpu_modem"
+                    ? "CPU – Modem"
+                    : "Cellular Connection"}{" "}
+                  ({filteredEvents.length})
                 </h4>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                  {filteredEvents.length}
-                </span>
               </div>
 
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                  Filter Date:
+                  Date:
                 </span>
                 <select
                   value={selectedEventDate}
                   onChange={(e) => handleDropdownDateChange(e.target.value)}
-                  className="text-xs font-medium bg-white dark:bg-[#070e1d] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs"
+                  className="text-[11px] font-medium bg-white dark:bg-[#070e1d] border border-slate-300 dark:border-slate-700 rounded-md px-2 py-0.5 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer"
                 >
                   <option value="ALL">All Dates</option>
                   {uniqueDates.map((dateStr) => {
@@ -2191,17 +2096,15 @@ export const CellularReportDetailCard: React.FC<
             </div>
 
             {/* Table */}
-            <div className="overflow-x-auto mt-2 max-h-[460px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
+            <div className="overflow-x-auto mt-2.5 max-h-[420px] overflow-y-auto scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700 rounded-lg border border-slate-200/70 dark:border-slate-800/70 bg-white dark:bg-[#0a1224]">
               <table className="w-full text-left text-xs border-collapse">
-                <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#0a1224] shadow-xs">
-                  <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/60 font-semibold">
+                <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#0c162b]">
+                  <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/80 font-semibold">
                     <th className="py-2.5 px-2 text-center w-8">No.</th>
-                    <th className="py-2.5 px-3 min-w-[130px]">Incident Time</th>
-                    <th className="py-2.5 px-3 min-w-[240px]">
-                      Incident / Disturbance
-                    </th>
-                    <th className="py-2.5 px-3 text-center">Duration</th>
-                    <th className="py-2.5 px-3 text-center">Status</th>
+                    <th className="py-2.5 px-2.5 min-w-[105px]">Time</th>
+                    <th className="py-2.5 px-2.5 min-w-[140px]">Incident</th>
+                    <th className="py-2.5 px-2.5 text-center">Duration</th>
+                    <th className="py-2.5 px-2.5 text-center">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 dark:divide-slate-800/40 text-[11px]">
@@ -2231,17 +2134,15 @@ export const CellularReportDetailCard: React.FC<
                         ?.toLowerCase()
                         .includes("gateway offline");
 
-                    let incidentText = cleanIncidentTitle(
-                      event.title ||
-                        event.description ||
-                        event.cause ||
-                        "Incident",
+                    const summary = getIncidentSummary(
+                      dailyViewMetric === "cellular" && isModemOutage
+                        ? "Modem USB Disconnected"
+                        : event.title ||
+                            event.description ||
+                            event.cause ||
+                            "Incident",
+                      dailyViewMetric,
                     );
-
-                    if (dailyViewMetric === "cellular" && isModemOutage) {
-                      incidentText =
-                        "Cellular Network Disconnected (Modem USB Communication Lost - [MODEM-CPU: TERPUTUS])";
-                    }
 
                     return (
                       <tr
@@ -2253,10 +2154,10 @@ export const CellularReportDetailCard: React.FC<
                         className="hover:bg-slate-100/80 dark:hover:bg-slate-800/40 transition-colors cursor-pointer group"
                         title="Click row to view root cause & telemetry evidence"
                       >
-                        <td className="py-3 px-2 text-center text-slate-500 dark:text-slate-400 font-mono align-middle">
+                        <td className="py-2.5 px-2 text-center text-slate-500 dark:text-slate-400 font-mono align-middle">
                           {idx + 1}
                         </td>
-                        <td className="py-3 px-3 text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap align-middle">
+                        <td className="py-2.5 px-2.5 text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap align-middle">
                           <div className="font-semibold text-slate-900 dark:text-white font-sans text-xs">
                             {timeInfo.dateStr}
                           </div>
@@ -2264,8 +2165,13 @@ export const CellularReportDetailCard: React.FC<
                             {timeInfo.timeStr}
                           </div>
                         </td>
-                        <td className="py-3 px-3 align-middle font-medium text-slate-800 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                          {incidentText}
+                        <td className="py-2.5 px-2.5 align-middle">
+                          <div className="font-semibold text-slate-800 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors text-xs">
+                            {summary.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            {summary.subtitle}
+                          </div>
                         </td>
                         <td className="py-3 px-3 text-center whitespace-nowrap align-middle">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md font-bold text-xs bg-amber-500/10 dark:bg-amber-500/20 text-[#f59e0b] border border-amber-500/30">
@@ -2380,12 +2286,15 @@ export const CellularReportDetailCard: React.FC<
             </div>
           </div>
         </div>
+          </div>
+        </div>
       </div>
 
       {/* Incident Detail Modal Popup */}
       {selectedIncident && (
         <IncidentDetailModal
           incident={selectedIncident}
+          gatewayData={d}
           onClose={() => setSelectedIncident(null)}
         />
       )}

@@ -230,11 +230,13 @@ export default function SystemHealthPage() {
   ];
 
   const hitamTotal = summary?.smartbox_hitam.total ?? 0;
-  const hitamOnline = summary?.smartbox_hitam.online ?? 0;
+  const hitamHealthy = summary?.smartbox_hitam.healthy ?? summary?.smartbox_hitam.online ?? 0;
+  const hitamWarning = summary?.smartbox_hitam.warning ?? 0;
   const hitamOffline = summary?.smartbox_hitam.offline ?? 0;
 
   const putihTotal = summary?.smartbox_putih.total ?? 0;
-  const putihOnline = summary?.smartbox_putih.online ?? 0;
+  const putihHealthy = summary?.smartbox_putih.healthy ?? summary?.smartbox_putih.online ?? 0;
+  const putihWarning = summary?.smartbox_putih.warning ?? 0;
   const putihOffline = summary?.smartbox_putih.offline ?? 0;
 
   // Table Columns
@@ -626,8 +628,8 @@ export default function SystemHealthPage() {
             onClick={() => handleTypeCardFilter("SmartBox Hitam")}
             active={typeFilter === "SmartBox Hitam"}
             breakdown={{
-              healthy: hitamOnline,
-              warning: 0,
+              healthy: hitamHealthy,
+              warning: hitamWarning,
               critical: hitamOffline,
             }}
           />
@@ -639,8 +641,8 @@ export default function SystemHealthPage() {
             onClick={() => handleTypeCardFilter("SmartBox Putih")}
             active={typeFilter === "SmartBox Putih"}
             breakdown={{
-              healthy: putihOnline,
-              warning: 0,
+              healthy: putihHealthy,
+              warning: putihWarning,
               critical: putihOffline,
             }}
           />

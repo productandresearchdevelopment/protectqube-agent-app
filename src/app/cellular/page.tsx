@@ -91,9 +91,13 @@ export default function CellularConnectivityPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [sortBy, setSortBy] = useState<string | null>(null);
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc" | string | null>(null);
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc" | string | null>(
+    null,
+  );
   const [selectedGateways, setSelectedGateways] = useState<string[]>([]);
-  const [selectedGatewayId, setSelectedGatewayId] = useState<string | null>(null);
+  const [selectedGatewayId, setSelectedGatewayId] = useState<string | null>(
+    null,
+  );
   const [isExporting, setIsExporting] = useState(false);
 
   const detailRef = useRef<HTMLDivElement>(null);
@@ -131,14 +135,17 @@ export default function CellularConnectivityPage() {
     const q = new URLSearchParams(window.location.search).get("search");
     if (q && gateways.length > 0) {
       const exact = gateways.find(
-        (g) => g.id.toLowerCase() === q.trim().toLowerCase()
+        (g) => g.id.toLowerCase() === q.trim().toLowerCase(),
       );
       const target = exact || (gateways.length === 1 ? gateways[0] : null);
       if (target) {
         autoOpenedFromUrlRef.current = true;
         setSelectedGatewayId(target.id);
         setTimeout(() => {
-          detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          detailRef.current?.scrollIntoView({
+            behavior: "smooth",
+            block: "nearest",
+          });
         }, 150);
       }
     }
@@ -152,8 +159,8 @@ export default function CellularConnectivityPage() {
       new Set(
         gateways
           .map((g) => g.customer || g.client_name)
-          .filter((c): c is string => Boolean(c && c !== "-"))
-      )
+          .filter((c): c is string => Boolean(c && c !== "-")),
+      ),
     );
   }, [dashboard?.client_options, gateways]);
 
@@ -170,7 +177,10 @@ export default function CellularConnectivityPage() {
       const dd = String(now.getDate()).padStart(2, "0");
       const mm = String(now.getMonth() + 1).padStart(2, "0");
       const yyyy = now.getFullYear();
-      await downloadReportFile(url, `CELLULAR_TELEMETRY_${dd}${mm}${yyyy}.xlsx`);
+      await downloadReportFile(
+        url,
+        `CELLULAR_TELEMETRY_${dd}${mm}${yyyy}.xlsx`,
+      );
     } catch (err) {
       console.error("Export cellular error:", err);
     } finally {
@@ -188,14 +198,17 @@ export default function CellularConnectivityPage() {
 
   const toggleSelectOne = (id: string) => {
     setSelectedGateways((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
   const handleSelectGateway = (gateway: ICellularGatewayItem) => {
     setSelectedGatewayId(gateway.id);
     setTimeout(() => {
-      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      detailRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
     }, 120);
   };
 
@@ -235,7 +248,9 @@ export default function CellularConnectivityPage() {
   const connectedCount = summary?.connected ?? summary?.online ?? 0;
   const connectedPct =
     summary?.connected_percent ??
-    (totalCount > 0 ? Math.round((connectedCount / totalCount) * 1000) / 10 : 0);
+    (totalCount > 0
+      ? Math.round((connectedCount / totalCount) * 1000) / 10
+      : 0);
   const issueCount = summary?.cellular_issue ?? summary?.degraded ?? 0;
   const issuePct =
     summary?.cellular_issue_percent ??
@@ -377,20 +392,32 @@ export default function CellularConnectivityPage() {
         }
 
         const isModemDown =
-          item.cpu_modem === "Not Connected" || item.cpu_modem === "No Response";
+          item.cpu_modem === "Not Connected" ||
+          item.cpu_modem === "No Response";
         const rawSim = (item.sim_status || "").toLowerCase();
         const isSimNotDetected =
           rawSim.includes("not detected") || rawSim.includes("no sim");
 
         if (isModemDown || isSimNotDetected || !hasValidProvider) {
           const lastProv = (item.last_valid_provider || "").trim();
-          const showLast = Boolean(lastProv && lastProv !== "-" && lastProv !== "No SIM" && lastProv !== "N/A");
+          const showLast = Boolean(
+            lastProv &&
+            lastProv !== "-" &&
+            lastProv !== "No SIM" &&
+            lastProv !== "N/A",
+          );
           return (
             <span
               className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border ${
-                showLast ? "border-dashed border-slate-300 dark:border-slate-700" : "border-slate-200 dark:border-slate-700"
+                showLast
+                  ? "border-dashed border-slate-300 dark:border-slate-700"
+                  : "border-slate-200 dark:border-slate-700"
               }`}
-              title={showLast ? "Last known provider before disconnect" : "No SIM detected"}
+              title={
+                showLast
+                  ? "Last known provider before disconnect"
+                  : "No SIM detected"
+              }
             >
               {showLast ? lastProv : "No SIM"}
             </span>
@@ -425,10 +452,12 @@ export default function CellularConnectivityPage() {
         }
 
         const isModemDown =
-          item.cpu_modem === "Not Connected" || item.cpu_modem === "No Response";
+          item.cpu_modem === "Not Connected" ||
+          item.cpu_modem === "No Response";
         const low = raw.toLowerCase();
         const isNoQuota =
-          !isModemDown && (low.includes("quota") || (item as any).is_quota_empty);
+          !isModemDown &&
+          (low.includes("quota") || (item as any).is_quota_empty);
         const isReady =
           !isModemDown &&
           !isNoQuota &&
@@ -489,9 +518,11 @@ export default function CellularConnectivityPage() {
         }
 
         const isModemDown =
-          item.cpu_modem === "Not Connected" || item.cpu_modem === "No Response";
+          item.cpu_modem === "Not Connected" ||
+          item.cpu_modem === "No Response";
         const rawSim = (item.sim_status || "").toLowerCase();
-        const isNoQuota = rawSim.includes("quota") || (item as any).is_quota_empty;
+        const isNoQuota =
+          rawSim.includes("quota") || (item as any).is_quota_empty;
         const isDataBlocked =
           isNoQuota || (item as any).data_status === "No Internet";
         const isNoSim =
@@ -757,7 +788,9 @@ export default function CellularConnectivityPage() {
                 const row = gateways.find((g) => g.id === gwId);
                 if (!row) return;
                 if (
-                  (condLabel && row.condition_label && row.condition_label !== condLabel) ||
+                  (condLabel &&
+                    row.condition_label &&
+                    row.condition_label !== condLabel) ||
                   (gwStatus && row.status && row.status !== gwStatus)
                 ) {
                   refetchDashboard();

@@ -18,20 +18,21 @@ import {
   ClientFilterDropdown,
 } from "@/components/ui";
 import { HealthReportDetailCard } from "@/components/reports/health/HealthReportDetailCard";
-import { Cpu } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { getCurrentMonthPeriodStr } from "@/lib/reportPeriodUtils";
 
 export default function ReportHealthPage() {
   const [filters, setFilters] = useState<IHealthReportFilters>({
     search: "",
     type: "All Types",
+    client: "All Clients",
     date_range: getCurrentMonthPeriodStr(),
-
+    sort_by: undefined,
+    sort_dir: "desc",
     page: 1,
     pageSize: 50,
   });
 
-  const [clientFilter, setClientFilter] = useState("All Clients");
   const [selectedGateways, setSelectedGateways] = useState<string[]>([]);
   const [selectedGatewayId, setSelectedGatewayId] = useState<string | null>(
     null,
@@ -54,25 +55,32 @@ export default function ReportHealthPage() {
 
   const gateways = reportData?.gateways || [];
   const pagination = reportData?.pagination;
+  const clientOptions = reportData?.client_options || [];
 
-  const clientOptions = useMemo(() => {
-    return Array.from(
-      new Set(
-        gateways
-          .map((g) => (g as any).customer || (g as any).client_name)
-          .filter((c): c is string => Boolean(c && c !== "-"))
-      )
-    );
-  }, [gateways]);
+  const handleSort = (colKey: string) => {
+    setFilters((prev) => {
+      const isSame = prev.sort_by === colKey;
+      const nextDir: "asc" | "desc" =
+        isSame && prev.sort_dir === "desc" ? "asc" : "desc";
+      return {
+        ...prev,
+        sort_by: colKey,
+        sort_dir: nextDir,
+        page: 1,
+      };
+    });
+  };
 
-  const displayedGateways = useMemo(() => {
-    if (!clientFilter || clientFilter === "All Clients") return gateways;
-    return gateways.filter(
-      (g) =>
-        ((g as any).customer || "").toLowerCase() === clientFilter.toLowerCase() ||
-        ((g as any).client_name || "").toLowerCase() === clientFilter.toLowerCase()
+  const renderSortIcon = (colKey: string) => {
+    if (filters.sort_by !== colKey) {
+      return <ArrowUpDown className="size-3 opacity-35 inline-block ml-1 shrink-0" />;
+    }
+    return filters.sort_dir === "asc" ? (
+      <ArrowUp className="size-3 text-[#0073ea] inline-block ml-1 shrink-0" />
+    ) : (
+      <ArrowDown className="size-3 text-[#0073ea] inline-block ml-1 shrink-0" />
     );
-  }, [gateways, clientFilter]);
+  };
 
   const handleFilterChange = (key: keyof IHealthReportFilters, value: any) => {
     setFilters((prev) => ({
@@ -237,14 +245,118 @@ export default function ReportHealthPage() {
           );
         },
       },
-      // Group: Gateway Device (Uptime & Downtime) - Placed directly after Type
+      // Group 1: Avg RAM (Single Avg % column - placed after Type)
+      {
+        id: "ram_avg",
+        header: "Avg RAM",
+        align: "center",
+        className:
+          "bg-teal-500/[0.025] dark:bg-teal-500/[0.04] border-r-2 border-r-teal-300 dark:border-r-teal-700/80",
+        cell: (gw) => (
+          <span
+            className={`font-bold whitespace-nowrap tabular-nums ${
+              gw.ram_avg >= 85
+                ? "text-[#e2445c]"
+                : gw.ram_avg >= 70
+                  ? "text-[#fdab3d]"
+                  : "text-slate-800 dark:text-slate-200"
+            }`}
+          >
+            {gw.ram_avg}%
+          </span>
+        ),
+      },
+      // Group 2: CPU (Avg Usage % & Avg Temp °C)
+      {
+        id: "cpu_avg",
+        header: "Avg Usage",
+        align: "center",
+        className: "bg-blue-500/[0.025] dark:bg-blue-500/[0.04]",
+        cell: (gw) => (
+          <span
+            className={`font-bold whitespace-nowrap tabular-nums ${
+              gw.cpu_avg >= 80
+                ? "text-[#e2445c]"
+                : gw.cpu_avg >= 60
+                  ? "text-[#fdab3d]"
+                  : "text-slate-800 dark:text-slate-200"
+            }`}
+          >
+            {gw.cpu_avg}%
+          </span>
+        ),
+      },
+      {
+        id: "temp_avg",
+        header: "Avg Temp",
+        align: "center",
+        className:
+          "bg-blue-500/[0.025] dark:bg-blue-500/[0.04] border-r-2 border-r-blue-300 dark:border-r-blue-700/80",
+        cell: (gw) => (
+          <span
+            className={`font-bold whitespace-nowrap tabular-nums ${
+              gw.temp_avg >= 70
+                ? "text-[#e2445c]"
+                : gw.temp_avg >= 60
+                  ? "text-[#fdab3d]"
+                  : "text-[#00c875]"
+            }`}
+          >
+            {gw.temp_avg}&deg;C
+          </span>
+        ),
+      },
+      // Group 3: Storage (Avg Usage % & Health %)
+      {
+        id: "sd_usage_avg",
+        header: "Avg Usage",
+        align: "center",
+        className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
+        cell: (gw) => (
+          <span
+            className={`font-bold whitespace-nowrap tabular-nums ${
+              gw.sd_avg >= 90
+                ? "text-[#e2445c]"
+                : gw.sd_avg >= 75
+                  ? "text-[#fdab3d]"
+                  : "text-slate-800 dark:text-slate-200"
+            }`}
+          >
+            {gw.sd_avg}%
+          </span>
+        ),
+      },
+      {
+        id: "sd_wear_level",
+        header: "Health",
+        align: "center",
+        className:
+          "bg-amber-500/[0.025] dark:bg-amber-500/[0.04] border-r-2 border-r-amber-300 dark:border-r-amber-700/80",
+        cell: (gw) => (
+          <div className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+            <span
+              className={`font-bold tabular-nums ${
+                gw.sd_life_pct < 75
+                  ? "text-[#e2445c]"
+                  : gw.sd_life_pct < 90
+                    ? "text-[#fdab3d]"
+                    : "text-[#00c875]"
+              }`}
+            >
+              {gw.sd_life_pct}%
+            </span>
+            {getSdStatusBadge(gw.sd_health_status)}
+          </div>
+        ),
+      },
+      // Group 4: Device (Uptime & Downtime) - Placed right before UPTIME
       {
         id: "uptime",
         header: "Uptime",
         align: "center",
         className: "bg-indigo-500/[0.025] dark:bg-indigo-500/[0.04]",
         cell: (gw) => (
-          <span className="font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+          <span className="font-bold text-[#00c875] whitespace-nowrap tabular-nums">
             {gw.uptime_duration || "0m"}
           </span>
         ),
@@ -261,203 +373,16 @@ export default function ReportHealthPage() {
             down === "0m" || down === "0s" || down === "0h 00m" || down === "-";
           return (
             <span
-              className={`font-mono text-[11px] font-semibold whitespace-nowrap ${
+              className={`font-bold whitespace-nowrap tabular-nums ${
                 !isZero
                   ? "text-[#e2445c]"
-                  : "text-slate-400 dark:text-slate-500"
+                  : "text-slate-400"
               }`}
             >
               {down}
             </span>
           );
         },
-      },
-      // Group 1: CPU (Apple Blue Group)
-      {
-        id: "cpu_avg",
-        header: "Average",
-        className: "bg-blue-500/[0.025] dark:bg-blue-500/[0.04]",
-        cell: (gw) => (
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <div className="w-8 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden shrink-0">
-              <div
-                className={`h-full ${getLoadBarColor(gw.cpu_avg)}`}
-                style={{ width: `${Math.min(100, gw.cpu_avg)}%` }}
-              />
-            </div>
-            <span className="text-[11px] font-mono text-slate-700 dark:text-slate-300">
-              {gw.cpu_avg}%
-            </span>
-          </div>
-        ),
-      },
-      {
-        id: "cpu_peak",
-        header: "Peak",
-        align: "center",
-        className: "bg-blue-500/[0.025] dark:bg-blue-500/[0.04]",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.cpu_max >= 85
-                ? "text-[#e2445c]"
-                : gw.cpu_max >= 65
-                  ? "text-[#fdab3d]"
-                  : "text-slate-800 dark:text-slate-200"
-            }`}
-          >
-            {gw.cpu_max}%
-          </span>
-        ),
-      },
-      {
-        id: "cpu_throttle_count",
-        header: "Throttle",
-        align: "center",
-        className:
-          "bg-blue-500/[0.025] dark:bg-blue-500/[0.04] border-r-2 border-r-blue-300 dark:border-r-blue-700/80",
-        cell: (gw) => (
-          <span
-            className={`font-semibold whitespace-nowrap ${
-              gw.cpu_gt_80_duration !== "0m" && gw.cpu_gt_80_duration !== "0h"
-                ? "text-[#e2445c]"
-                : "text-slate-400"
-            }`}
-          >
-            {gw.cpu_gt_80_duration}
-          </span>
-        ),
-      },
-      // Group 2: RAM (Apple Teal Group)
-      {
-        id: "ram_avg",
-        header: "Average",
-        className: "bg-teal-500/[0.025] dark:bg-teal-500/[0.04]",
-        cell: (gw) => (
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <div className="w-8 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden shrink-0">
-              <div
-                className={`h-full ${getLoadBarColor(gw.ram_avg)}`}
-                style={{ width: `${Math.min(100, gw.ram_avg)}%` }}
-              />
-            </div>
-            <span className="text-[11px] font-mono text-slate-700 dark:text-slate-300">
-              {gw.ram_avg}%
-            </span>
-          </div>
-        ),
-      },
-      {
-        id: "ram_peak",
-        header: "Peak",
-        align: "center",
-        className:
-          "bg-teal-500/[0.025] dark:bg-teal-500/[0.04] border-r-2 border-r-teal-300 dark:border-r-teal-700/80",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.ram_max >= 85
-                ? "text-[#e2445c]"
-                : gw.ram_max >= 70
-                  ? "text-[#fdab3d]"
-                  : "text-slate-800 dark:text-slate-200"
-            }`}
-          >
-            {gw.ram_max}%
-          </span>
-        ),
-      },
-      // Group 3: Storage Usage (Apple Amber Group)
-      {
-        id: "sd_usage_avg",
-        header: "Average",
-        align: "center",
-        className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
-        cell: (gw) => (
-          <span className="text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap text-[11px]">
-            {gw.sd_avg}%
-          </span>
-        ),
-      },
-      {
-        id: "sd_usage_peak",
-        header: "Peak",
-        align: "center",
-        className:
-          "bg-amber-500/[0.025] dark:bg-amber-500/[0.04] border-r-2 border-r-amber-300 dark:border-r-amber-700/80",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.sd_max >= 90
-                ? "text-[#e2445c]"
-                : gw.sd_max >= 75
-                  ? "text-[#fdab3d]"
-                  : "text-slate-800 dark:text-slate-200"
-            }`}
-          >
-            {gw.sd_max}%
-          </span>
-        ),
-      },
-      // Group 4: Storage Health (Apple Emerald Group)
-      {
-        id: "sd_wear_level",
-        header: "Health",
-        align: "center",
-        className: "bg-emerald-500/[0.025] dark:bg-emerald-500/[0.04]",
-        cell: (gw) => (
-          <span
-            className={`font-mono whitespace-nowrap font-medium ${
-              gw.sd_life_pct <= 20
-                ? "text-[#e2445c]"
-                : gw.sd_life_pct <= 40
-                  ? "text-[#fdab3d]"
-                  : "text-[#00c875]"
-            }`}
-          >
-            {gw.sd_life_pct}%
-          </span>
-        ),
-      },
-      {
-        id: "sd_health_status",
-        header: "Status",
-        align: "center",
-        className:
-          "bg-emerald-500/[0.025] dark:bg-emerald-500/[0.04] border-r-2 border-r-emerald-300 dark:border-r-emerald-700/80",
-        cell: (gw) => getSdStatusBadge(gw.sd_health_status),
-      },
-      // Group 5: System Temperature (Apple Rose Group)
-      {
-        id: "temp_avg",
-        header: "Average",
-        align: "center",
-        className: "bg-rose-500/[0.025] dark:bg-rose-500/[0.04]",
-        cell: (gw) => (
-          <span className="text-slate-700 dark:text-slate-300 font-medium whitespace-nowrap">
-            {gw.temp_avg}&deg;C
-          </span>
-        ),
-      },
-      {
-        id: "temp_peak",
-        header: "Peak",
-        align: "center",
-        className:
-          "bg-rose-500/[0.025] dark:bg-rose-500/[0.04] border-r-2 border-r-rose-300 dark:border-r-rose-700/80",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.temp_max >= 70
-                ? "text-[#e2445c]"
-                : gw.temp_max >= 60
-                  ? "text-[#fdab3d]"
-                  : "text-[#00c875]"
-            }`}
-          >
-            {gw.temp_max}&deg;C
-          </span>
-        ),
       },
       // Individual Trailing Column: SLA (Apple Purple Group)
       {
@@ -510,24 +435,52 @@ export default function ReportHealthPage() {
         </th>
         <th
           rowSpan={2}
-          className="py-2.5 px-3.5 text-left border-r border-slate-200/60 dark:border-slate-800/60 w-[200px] max-w-[200px]"
+          onClick={() => handleSort("location")}
+          className="py-2.5 px-3.5 text-left border-r border-slate-200/60 dark:border-slate-800/60 w-[200px] max-w-[200px] cursor-pointer hover:bg-slate-200/50 dark:hover:bg-slate-800/60 select-none"
         >
-          Location
+          Location{renderSortIcon("location")}
         </th>
         <th
           rowSpan={2}
-          className="py-2.5 px-3 text-center border-r border-slate-200/60 dark:border-slate-800/60 whitespace-nowrap bg-slate-100 dark:bg-[#0e1628] w-[110px] max-w-[110px]"
+          onClick={() => handleSort("customer")}
+          className="py-2.5 px-3 text-center border-r border-slate-200/60 dark:border-slate-800/60 whitespace-nowrap bg-slate-100 dark:bg-[#0e1628] w-[110px] max-w-[110px] cursor-pointer hover:bg-slate-200/50 dark:hover:bg-slate-800/60 select-none"
         >
-          Client
+          Client{renderSortIcon("customer")}
         </th>
         <th
           rowSpan={2}
-          className="py-2.5 px-3 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800/60"
+          onClick={() => handleSort("type")}
+          className="py-2.5 px-3 whitespace-nowrap border-r border-slate-200/60 dark:border-slate-800/60 cursor-pointer hover:bg-slate-200/50 dark:hover:bg-slate-800/60 select-none"
         >
-          Type
+          Type{renderSortIcon("type")}
         </th>
 
-        {/* Group: Gateway Device (Apple Indigo Group) - After Type */}
+        {/* Group 1: Avg RAM (Single Avg % column - placed after Type) */}
+        <th
+          rowSpan={2}
+          onClick={() => handleSort("ram_avg")}
+          className="py-2.5 px-3 text-center whitespace-nowrap border-r-2 border-r-teal-300 dark:border-r-teal-700 font-bold text-teal-900 dark:text-teal-200 bg-[#e6fbf5] dark:bg-[#062422] cursor-pointer hover:brightness-95 select-none"
+        >
+          Avg RAM{renderSortIcon("ram_avg")}
+        </th>
+
+        {/* Group 2: CPU (Avg Usage % + Avg Temp °C) */}
+        <th
+          colSpan={2}
+          className="py-2 px-3 text-center border-r-2 border-r-blue-300 dark:border-r-blue-700 font-bold text-blue-900 dark:text-blue-200 bg-[#edf4ff] dark:bg-[#0c1e3d] border-b border-b-blue-200 dark:border-b-blue-800/60"
+        >
+          CPU
+        </th>
+
+        {/* Group 3: Storage (Avg Usage % + Health %) */}
+        <th
+          colSpan={2}
+          className="py-2 px-3 text-center border-r-2 border-r-amber-300 dark:border-r-amber-700 font-bold text-amber-900 dark:text-amber-200 bg-[#fffbeb] dark:bg-[#261705] border-b border-b-amber-200 dark:border-b-amber-800/60"
+        >
+          Storage
+        </th>
+
+        {/* Group 4: Device (Apple Indigo Group) - Right before UPTIME */}
         <th
           colSpan={2}
           className="py-2 px-3 text-center border-r-2 border-r-indigo-300 dark:border-r-indigo-700 font-bold text-indigo-900 dark:text-indigo-200 bg-[#eef2ff] dark:bg-[#1a1c3d] border-b border-b-indigo-200 dark:border-b-indigo-800/60"
@@ -535,106 +488,58 @@ export default function ReportHealthPage() {
           Device
         </th>
 
-        {/* Group 1: CPU (Apple Blue Group) */}
-        <th
-          colSpan={3}
-          className="py-2 px-3 text-center border-r-2 border-r-blue-300 dark:border-r-blue-700 font-bold text-blue-900 dark:text-blue-200 bg-[#edf4ff] dark:bg-[#0c1e3d] border-b border-b-blue-200 dark:border-b-blue-800/60"
-        >
-          CPU
-        </th>
-
-        {/* Group 2: RAM (Apple Teal Group) */}
-        <th
-          colSpan={2}
-          className="py-2 px-3 text-center border-r-2 border-r-teal-300 dark:border-r-teal-700 font-bold text-teal-900 dark:text-teal-200 bg-[#e6fbf5] dark:bg-[#062422] border-b border-b-teal-200 dark:border-b-teal-800/60"
-        >
-          RAM
-        </th>
-
-        {/* Group 3: Storage Usage (Apple Amber Group) */}
-        <th
-          colSpan={2}
-          className="py-2 px-3 text-center border-r-2 border-r-amber-300 dark:border-r-amber-700 font-bold text-amber-900 dark:text-amber-200 bg-[#fffbeb] dark:bg-[#261705] border-b border-b-amber-200 dark:border-b-amber-800/60"
-        >
-          Storage Usage
-        </th>
-
-        {/* Group 4: Storage Health (Apple Emerald Group) */}
-        <th
-          colSpan={2}
-          className="py-2 px-3 text-center border-r-2 border-r-emerald-300 dark:border-r-emerald-700 font-bold text-emerald-900 dark:text-emerald-200 bg-[#f0fdf4] dark:bg-[#05210f] border-b border-b-emerald-200 dark:border-b-emerald-800/60"
-        >
-          Storage Health
-        </th>
-
-        {/* Group 5: System Temperature (Apple Rose Group) */}
-        <th
-          colSpan={2}
-          className="py-2 px-3 text-center border-r-2 border-r-rose-300 dark:border-r-rose-700 font-bold text-rose-900 dark:text-rose-200 bg-[#fff1f2] dark:bg-[#2d0f14] border-b border-b-rose-200 dark:border-b-rose-800/60"
-        >
-          System Temperature
-        </th>
-
-        {/* Individual Trailing Column: SLA (Apple Purple Group) */}
+        {/* Individual Trailing Column: UPTIME / SLA (Apple Purple Group) */}
         <th
           rowSpan={2}
-          className="py-2.5 px-4 text-center whitespace-nowrap border-r-2 border-r-purple-300 dark:border-r-purple-700 font-bold bg-[#f5f0ff] dark:bg-[#1a0f30] text-purple-900 dark:text-purple-200"
+          onClick={() => handleSort("sla")}
+          className="py-2.5 px-4 text-center whitespace-nowrap border-r-2 border-r-purple-300 dark:border-r-purple-700 font-bold bg-[#f5f0ff] dark:bg-[#1a0f30] text-purple-900 dark:text-purple-200 cursor-pointer hover:brightness-95 select-none"
         >
-          UPTIME
+          UPTIME{renderSortIcon("sla")}
         </th>
       </tr>
 
       {/* Level 2 Sub-headers */}
       <tr className="border-b border-slate-200/80 dark:border-slate-800/80 text-[11px] font-semibold">
-        {/* Under Device (Indigo Sub-headers) - Placed after Type */}
-        <th className="py-2 px-2.5 text-center text-indigo-900 dark:text-indigo-200 bg-[#f5f7ff] dark:bg-[#12132e] border-r border-indigo-200/60 dark:border-indigo-900/50">
-          Uptime
+        {/* Under CPU (Blue Sub-headers: Avg Usage + Avg Temp) */}
+        <th
+          onClick={() => handleSort("cpu_avg")}
+          className="py-2 px-2.5 text-center text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50 cursor-pointer hover:brightness-95 select-none whitespace-nowrap"
+        >
+          Avg Usage{renderSortIcon("cpu_avg")}
         </th>
-        <th className="py-2 px-2.5 text-center text-indigo-900 dark:text-indigo-200 bg-[#f5f7ff] dark:bg-[#12132e] border-r-2 border-r-indigo-300 dark:border-r-indigo-700">
-          Downtime
-        </th>
-
-        {/* Under CPU (Blue Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50">
-          Average
-        </th>
-        <th className="py-2 px-2.5 text-center text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50">
-          Peak
-        </th>
-        <th className="py-2 px-2.5 text-center text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r-2 border-r-blue-300 dark:border-r-blue-700">
-          Throttle
+        <th
+          onClick={() => handleSort("temp_avg")}
+          className="py-2 px-2.5 text-center text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r-2 border-r-blue-300 dark:border-r-blue-700 cursor-pointer hover:brightness-95 select-none whitespace-nowrap"
+        >
+          Avg Temp{renderSortIcon("temp_avg")}
         </th>
 
-        {/* Under RAM (Teal Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-teal-900 dark:text-teal-200 bg-[#effcf8] dark:bg-[#041a18] border-r border-teal-200/60 dark:border-teal-900/50">
-          Average
+        {/* Under Storage (Amber Sub-headers: Avg Usage + Health) */}
+        <th
+          onClick={() => handleSort("sd_avg")}
+          className="py-2 px-2.5 text-center text-amber-900 dark:text-amber-200 bg-[#fffdf5] dark:bg-[#1a0f02] border-r border-amber-200/60 dark:border-amber-900/50 cursor-pointer hover:brightness-95 select-none whitespace-nowrap"
+        >
+          Avg Usage{renderSortIcon("sd_avg")}
         </th>
-        <th className="py-2 px-2.5 text-center text-teal-900 dark:text-teal-200 bg-[#effcf8] dark:bg-[#041a18] border-r-2 border-r-teal-300 dark:border-r-teal-700">
-          Peak
-        </th>
-
-        {/* Under Storage Usage (Amber Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-amber-900 dark:text-amber-200 bg-[#fffdf5] dark:bg-[#1a0f02] border-r border-amber-200/60 dark:border-amber-900/50">
-          Average
-        </th>
-        <th className="py-2 px-2.5 text-center text-amber-900 dark:text-amber-200 bg-[#fffdf5] dark:bg-[#1a0f02] border-r-2 border-r-amber-300 dark:border-r-amber-700">
-          Peak
+        <th
+          onClick={() => handleSort("sd_life_pct")}
+          className="py-2 px-2.5 text-center text-amber-900 dark:text-amber-200 bg-[#fffdf5] dark:bg-[#1a0f02] border-r-2 border-r-amber-300 dark:border-r-amber-700 cursor-pointer hover:brightness-95 select-none whitespace-nowrap"
+        >
+          Health{renderSortIcon("sd_life_pct")}
         </th>
 
-        {/* Under Storage Health (Emerald Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-emerald-900 dark:text-emerald-200 bg-[#f7fef9] dark:bg-[#03170a] border-r border-emerald-200/60 dark:border-emerald-900/50">
-          Health
+        {/* Under Device (Indigo Sub-headers: Uptime + Downtime) */}
+        <th
+          onClick={() => handleSort("uptime")}
+          className="py-2 px-2.5 text-center text-indigo-900 dark:text-indigo-200 bg-[#f5f7ff] dark:bg-[#12132e] border-r border-indigo-200/60 dark:border-indigo-900/50 cursor-pointer hover:brightness-95 select-none whitespace-nowrap"
+        >
+          Uptime{renderSortIcon("uptime")}
         </th>
-        <th className="py-2 px-2.5 text-center text-emerald-900 dark:text-emerald-200 bg-[#f7fef9] dark:bg-[#03170a] border-r-2 border-r-emerald-300 dark:border-r-emerald-700">
-          Status
-        </th>
-
-        {/* Under System Temperature (Rose Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-rose-900 dark:text-rose-200 bg-[#fff5f5] dark:bg-[#1f0a0d] border-r border-rose-200/60 dark:border-rose-900/50">
-          Average
-        </th>
-        <th className="py-2 px-2.5 text-center text-rose-900 dark:text-rose-200 bg-[#fff5f5] dark:bg-[#1f0a0d] border-r-2 border-r-rose-300 dark:border-r-rose-700">
-          Peak
+        <th
+          onClick={() => handleSort("downtime")}
+          className="py-2 px-2.5 text-center text-indigo-900 dark:text-indigo-200 bg-[#f5f7ff] dark:bg-[#12132e] border-r-2 border-r-indigo-300 dark:border-r-indigo-700 cursor-pointer hover:brightness-95 select-none whitespace-nowrap"
+        >
+          Downtime{renderSortIcon("downtime")}
         </th>
       </tr>
     </>
@@ -648,12 +553,12 @@ export default function ReportHealthPage() {
           inline
           search={filters.search || ""}
           onSearchChange={(val) => handleFilterChange("search", val)}
-          searchPlaceholder="Search Gateway ID / Location..."
+          searchPlaceholder="Search Device ID / Location..."
           actions={
             <div className="flex items-center gap-2">
               <ClientFilterDropdown
-                value={clientFilter}
-                onChange={(val) => setClientFilter(val)}
+                value={filters.client || "All Clients"}
+                onChange={(val) => handleFilterChange("client", val)}
                 options={clientOptions}
               />
               <TypeFilterDropdown
@@ -672,7 +577,7 @@ export default function ReportHealthPage() {
       <div className="w-full flex-1 flex flex-col min-h-0 font-sans transition-colors pb-2">
         {/* 2. Global DataTable with Grouped Multi-Level Telemetry Header */}
         <DataTable
-          data={displayedGateways}
+          data={gateways}
           columns={columns}
           keyField="id"
           enableSelection

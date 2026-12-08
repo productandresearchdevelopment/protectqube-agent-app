@@ -483,8 +483,8 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                     {isDvrInstalled ? recStatus : "N/A"}
                   </div>
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    {d.recording_storage?.retention_days
-                      ? `~${d.recording_storage.retention_days} days retention`
+                    {!isDvrInstalled
+                      ? "No DVR installed"
                       : isRecActive
                         ? "Continuous 24/7 recording"
                         : "Recording not active"}

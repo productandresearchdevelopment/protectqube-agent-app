@@ -1,37 +1,46 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo } from "react";
 import {
-  FileSpreadsheet,
   Calendar,
   Cpu,
-  XCircle,
-  CheckCircle2,
-  Clock,
-  Disc,
-  Pause,
-  AlertCircle,
-  AlertTriangle,
-  HardDrive,
   Video,
+  HardDrive,
+  AlertTriangle,
   X,
-  ChevronRight,
-  ChevronDown,
-  ChevronsUpDown,
-  Layers,
   FileDown,
   Loader2,
+  CheckCircle2,
+  Disc,
+  Terminal,
+  ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import {
   useDVRReportGatewayDetail,
-  IDVRReportGatewayDetail,
-  IDailySlaRecord,
-  IDailySlaSummary,
+  useDVRIncidentEvidence,
+  IDVRTroubleEventItem,
   exportDVRDetailPdfUrl,
   downloadReportFile,
 } from "@/store/api/monitoring";
 import { SmartBoxIsometricIllustration } from "@/components/ui/SmartBoxIllustration";
 import { parseReportPeriod, MONTH_NAMES } from "@/lib/reportPeriodUtils";
+
+interface DVRReportDetailCardProps {
+  gatewayId: string | null;
+  dateRange?: string;
+  onClose?: () => void;
+}
+
+const formatMinsToHm = (mins?: number | null) => {
+  const totalM = Math.round(Math.max(0, Number(mins || 0)));
+  if (totalM <= 0) return "0m";
+  const h = Math.floor(totalM / 60);
+  const m = totalM % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+};
 
 const formatDurationEn = (dur?: string) => {
   if (!dur) return "-";
@@ -42,836 +51,506 @@ const formatDurationEn = (dur?: string) => {
     .trim();
 };
 
-const formatIncidentEn = (text?: string) => {
-  if (!text) return "Normal Operation (No incidents detected)";
-  return text
-    .replace(/Komunikasi\s+Port\s+USB\s+Modem\s+dengan\s+CPU\s+Terputus/gi, "Modem USB Port Communication Lost")
-    .replace(/Koneksi\s+Jaringan\s+Seluler\s+Terputus/gi, "Cellular Network Connection Disconnected")
-    .replace(/Aliran\s+Data\s+Internet\s+Mati/gi, "No Internet Data")
-    .replace(/Komunikasi\s+Gateway\s+CPU\s+ke\s+NVR\s+Surveillance\s+Terputus/gi, "Gateway CPU to NVR Communication Lost")
-    .replace(/Kamera\s+Hilang\s+Sinyal\s*\/\s*No\s+Video/gi, "Camera Signal Loss / No Video")
-    .replace(/Kamera\s+Terputus\s*\/\s*Offline/gi, "Camera Disconnected / Offline")
-    .replace(/Kamera\s+Tidak\s+Merekam/gi, "Camera Not Recording")
-    .replace(/Perekaman\s+CCTV\s+Terhenti/gi, "CCTV Video Recording Stopped")
-    .replace(/Perekaman\s+kamera\s+terhenti/gi, "Camera Recording Stopped")
-    .replace(/Perekaman\s+video\s+kamera\s+berhenti/gi, "Camera Video Recording Stopped")
-    .replace(/tidak\s+merekam/gi, "Not Recording")
-    .replace(/Gangguan\s+Jaringan/gi, "Network Disruption")
-    .replace(/Gangguan/gi, "Incident")
-    .replace(/selama\s+(\d+)\s*Menit/gi, "for $1m")
-    .replace(/selama\s+(\d+)\s*Jam\s*(\d+)\s*Menit/gi, "for $1h $2m")
-    .replace(/selama\s+(\d+)\s*Jam/gi, "for $1h")
-    .replace(/(\d+)\s*Menit/gi, "$1m")
-    .replace(/(\d+)\s*Jam/gi, "$1h")
-    .replace(/Normal\s+Operation\s*\(No incidents detected\)/gi, "Normal Operation (No incidents detected)")
-    .replace(/Operasi\s+Normal/gi, "Normal Operation")
-    .trim();
-};
+const standardizeDvrIncident = (ev: IDVRTroubleEventItem) => {
+  const raw = String(ev.title || ev.description || ev.cause || "").trim();
+  const low = raw.toLowerCase();
+  const isCpuDvr =
+    ev.metric === "cpu_dvr" ||
+    String(ev.category || "").toLowerCase().includes("cpu") ||
+    low.includes("cpu to nvr") ||
+    low.includes("nvr: offline") ||
+    low.includes("nvr disconnected");
 
-const cleanIncidentTitle = (text?: string) => {
-  const formatted = formatIncidentEn(text);
-  return formatted
-    .replace(/\s+for\s+\d+h\s*\d+m/gi, "")
-    .replace(/\s+for\s+\d+h/gi, "")
-    .replace(/\s+for\s+\d+m/gi, "")
-    .replace(/\s+for\s+\d+s/gi, "")
+  if (isCpuDvr) {
+    return {
+      scope: "CPU – DVR",
+      title: "CPU to NVR Disconnected",
+      subtitle: "LAN / ISAPI communication between SmartBox and NVR lost",
+    };
+  }
+  const camMatch = raw.match(/\b(?:camera|kamera|ch)\s*#?\s*0*(\d+)\b/i);
+  const camPrefix = camMatch ? `Camera #${camMatch[1]} · ` : "";
+
+  if (low.includes("no video") || low.includes("signal loss") || low.includes("kamera offline") || low.includes("camera offline")) {
+    return {
+      scope: "Recording & Cameras",
+      title: `${camPrefix}Camera Signal Loss`,
+      subtitle: "Camera channel reported No Video / Offline on NVR",
+    };
+  }
+  if (low.includes("stalled") || low.includes("macet") || low.includes("not_record") || low.includes("recording stopped") || low.includes("tidak merekam")) {
+    return {
+      scope: "Recording & Cameras",
+      title: `${camPrefix}Video Recording Stopped`,
+      subtitle: "CCTV stream stopped writing to NVR hard drive",
+    };
+  }
+  const cleaned = raw
+    .replace(/\bKamera\b/gi, "Camera")
+    .replace(/\s+for\s+\d+h\s*\d+m|\s+for\s+\d+h|\s+for\s+\d+m/gi, "")
     .trim();
+  return {
+    scope: isCpuDvr ? "CPU – DVR" : "Recording & Cameras",
+    title: cleaned || "DVR Disturbance",
+    subtitle: "Detected during NVR telemetry monitoring",
+  };
 };
 
 const formatIncidentTime = (startStr?: string, endStr?: string) => {
   if (!startStr) return { dateStr: "-", timeStr: "-" };
-
   const sClean = startStr.trim();
-  const sParts = sClean.split(" ");
-  const sDate = sParts[0]; // e.g. "2026-11-12"
-  const sTime = sParts[1] ? sParts[1].slice(0, 5) : ""; // "19:25"
+  const [sDate, sTimeRaw] = sClean.split(" ");
+  const sTime = sTimeRaw ? sTimeRaw.slice(0, 5) : "";
 
-  let startDateLabel = sDate;
-  if (sDate.includes("-")) {
+  let dateLabel = sDate;
+  if (sDate && sDate.includes("-")) {
     const [y, m, d] = sDate.split("-");
-    const mIdx = parseInt(m, 10) - 1;
-    const monthName = MONTH_NAMES[mIdx] || m;
-    startDateLabel = `${parseInt(d, 10)} ${monthName} ${y}`;
+    const mName = MONTH_NAMES[parseInt(m, 10) - 1] || m;
+    dateLabel = `${parseInt(d, 10)} ${mName} ${y}`;
   }
 
-  if (
-    !endStr ||
-    endStr === "-" ||
-    endStr.toLowerCase().includes("present") ||
-    endStr.toLowerCase().includes("now") ||
-    endStr.toLowerCase().includes("ongoing") ||
-    endStr.toLowerCase().includes("active") ||
-    endStr.toLowerCase().includes("sekarang")
-  ) {
-    return {
-      dateStr: startDateLabel,
-      timeStr: sTime ? `${sTime} — Present` : "Present",
-    };
+  const eLow = String(endStr || "").toLowerCase();
+  if (!endStr || endStr === "-" || eLow.includes("now") || eLow.includes("ongoing") || eLow.includes("present") || eLow.includes("active")) {
+    return { dateStr: dateLabel, timeStr: sTime ? `${sTime} – Ongoing` : "Ongoing" };
   }
 
-  const eClean = endStr.trim();
-  const eParts = eClean.split(" ");
-  const eDate = eParts[0];
+  const eParts = endStr.trim().split(" ");
   const eTime = eParts[1] ? eParts[1].slice(0, 5) : "";
-
-  let endDateLabel = eDate;
-  if (eDate.includes("-")) {
-    const [y, m, d] = eDate.split("-");
-    const mIdx = parseInt(m, 10) - 1;
-    const monthName = MONTH_NAMES[mIdx] || m;
-    endDateLabel = `${parseInt(d, 10)} ${monthName} ${y}`;
-  }
-
-  if (sDate === eDate) {
-    return {
-      dateStr: startDateLabel,
-      timeStr:
-        sTime && eTime
-          ? `${sTime} — ${eTime}`
-          : `${sTime || "00:00"} — ${eTime || "23:59"}`,
-    };
-  }
-
   return {
-    dateStr: `${startDateLabel} — ${endDateLabel}`,
-    timeStr: `${sTime} — ${eTime}`,
+    dateStr: dateLabel,
+    timeStr: sTime && eTime ? `${sTime} – ${eTime}` : sTime || "-",
   };
 };
 
-const formatMins = (val: number) => {
-  if (!val || val === 0) return "0";
-  return val % 1 === 0
-    ? val.toLocaleString("id-ID")
-    : val.toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const getSlaTextColor = (pct: number) => {
+  if (pct >= 98.0) return "text-[#00c875]";
+  if (pct >= 85.0) return "text-[#fdab3d]";
+  return "text-[#e2445c]";
 };
 
-const getIncidentScope = (event: any): "cpu_dvr" | "recording" | "both" => {
-  const metric = (event.metric || "").toLowerCase().trim();
-  if (metric === "cpu_dvr") return "cpu_dvr";
-  if (metric === "recording") return "recording";
-
-  const raw = (
-    event.category ||
-    event.cause ||
-    event.description ||
-    event.title ||
-    ""
-  ).toLowerCase();
-
-  if (
-    raw.includes("cpu - dvr") ||
-    raw.includes("cpu–dvr") ||
-    raw.includes("cpu-dvr") ||
-    raw.includes("dvr communication") ||
-    raw.includes("port dvr") ||
-    raw.includes("isapi") ||
-    raw.includes("nvr-cpu")
-  ) {
-    return "cpu_dvr";
-  }
-
-  if (
-    raw.includes("kamera") ||
-    raw.includes("camera") ||
-    raw.includes("recording") ||
-    raw.includes("rekaman") ||
-    raw.includes("not recording") ||
-    raw.includes("no video")
-  ) {
-    return "recording";
-  }
-
-  return "both";
+const getSlaBarColor = (pct: number) => {
+  if (pct >= 98.0) return "bg-[#00c875]";
+  if (pct >= 85.0) return "bg-[#fdab3d]";
+  return "bg-[#e2445c]";
 };
 
-interface DVRReportDetailCardProps {
-  gatewayId: string | null;
-  dateRange?: string;
-  onClose?: () => void;
+/* ─── Clean Executive Incident Detail Modal ────────────────────────────────── */
+function DVRIncidentDetailModal({
+  gatewayId,
+  location,
+  event,
+  onClose,
+}: {
+  gatewayId: string;
+  location: string;
+  event: IDVRTroubleEventItem;
+  onClose: () => void;
+}) {
+  const std = standardizeDvrIncident(event);
+  const isActive =
+    String(event.status || "").toLowerCase() === "active" ||
+    String(event.end_time || "").toLowerCase().includes("now") ||
+    String(event.end_time || "").toLowerCase().includes("ongoing");
+
+  const { data: evidence, isLoading } = useDVRIncidentEvidence(
+    gatewayId,
+    event.start_time,
+    isActive ? undefined : event.end_time,
+  );
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl rounded-2xl bg-white dark:bg-[#0b1325] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                {std.title}
+              </h3>
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ${
+                  isActive
+                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                    : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {isActive ? "Active" : "Resolved"}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+              {std.scope} &middot; {location}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-5 space-y-4">
+          {/* Start / End / Duration */}
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Start
+              </div>
+              <div className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5">
+                {event.start_time || "-"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                End
+              </div>
+              <div className="text-xs font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5">
+                {isActive ? "Ongoing" : event.end_time || "-"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/60 dark:bg-amber-950/20 px-3 py-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                Duration
+              </div>
+              <div className="text-xs font-mono font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                {formatDurationEn(event.duration)}
+              </div>
+            </div>
+          </div>
+
+          {/* 1-line real forensic Evidence */}
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0e172a] px-3.5 py-3 text-xs text-slate-700 dark:text-slate-200 font-mono leading-relaxed">
+            {isLoading ? (
+              <span className="inline-flex items-center gap-2 text-slate-400">
+                <Loader2 className="size-3.5 animate-spin" />
+                Loading telemetry evidence...
+              </span>
+            ) : (
+              <>
+                <span className="font-sans font-bold text-slate-900 dark:text-white">
+                  Evidence:{" "}
+                </span>
+                {evidence?.evidence_summary || event.description || event.cause || std.subtitle}
+              </>
+            )}
+          </div>
+
+          {/* Strict DVR / NVR System Logs */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <Terminal className="size-3.5" />
+                System Logs
+              </span>
+              {evidence?.system_logs && evidence.system_logs.length > 0 && (
+                <span className="text-[11px] text-slate-400 font-mono">
+                  {evidence.system_logs.length} lines
+                </span>
+              )}
+            </div>
+            <div className="rounded-xl bg-[#0b1220] border border-slate-800 p-3 max-h-48 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1.5">
+              {isLoading ? (
+                <div className="text-slate-400">Loading NVR system logs...</div>
+              ) : evidence?.system_logs && evidence.system_logs.length > 0 ? (
+                evidence.system_logs.map((lg, i) => (
+                  <div
+                    key={i}
+                    className={
+                      lg.is_error
+                        ? "text-rose-400"
+                        : "text-slate-300"
+                    }
+                  >
+                    {lg.line}
+                  </div>
+                ))
+              ) : (
+                <div className="text-slate-400">
+                  {event.cause || event.description || "No raw NVR log lines captured in this window."}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-export const DVRReportDetailCard: React.FC<DVRReportDetailCardProps> = ({
+/* ─── Main Executive DVR Detail Card ───────────────────────────────────────── */
+export function DVRReportDetailCard({
   gatewayId,
   dateRange,
   onClose,
-}) => {
+}: DVRReportDetailCardProps) {
   const { data, isLoading } = useDVRReportGatewayDetail(gatewayId, dateRange);
-  const [dailyViewMetric, setDailyViewMetric] = useState<"cpu_dvr" | "recording">("cpu_dvr");
-  const [selectedEventDate, setSelectedEventDate] = useState<string>("ALL");
-  const [selectedBarDay, setSelectedBarDay] = useState<number | null>(null);
+
+  const [activeTab, setActiveTab] = useState<"cpu_dvr" | "recording">("cpu_dvr");
+  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  const [hoveredDay, setHoveredDay] = useState<number | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<IDVRTroubleEventItem | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [expandedRecDays, setExpandedRecDays] = useState<Record<number, boolean>>({});
 
   const handleExportPdf = async () => {
     if (!gatewayId) return;
     try {
       setIsExportingPdf(true);
       const url = exportDVRDetailPdfUrl(gatewayId, dateRange);
-      const locName = (data?.location || gatewayId).replace(/[^a-zA-Z0-9_-]/g, "_");
-      await downloadReportFile(url, `DVR_Detail_${locName}.pdf`);
+      const locSlug = (data?.location || gatewayId)
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 40);
+      await downloadReportFile(url, `DVR_Report_${locSlug}.pdf`);
     } catch (err) {
-      console.error("Export dvr detail PDF error:", err);
+      console.error("Export DVR detail PDF error:", err);
     } finally {
       setIsExportingPdf(false);
     }
   };
 
-  const handleSelectDay = (day: number | null) => {
-    setSelectedBarDay((prev) => (prev === day ? null : day));
-    if (day === null) {
-      setSelectedEventDate("ALL");
-    } else {
-      setSelectedEventDate(String(day));
-    }
-  };
-
-  const handleDropdownDateChange = (val: string) => {
-    if (val === "ALL") {
-      handleSelectDay(null);
-    } else {
-      const dNum = parseInt(val, 10);
-      if (!isNaN(dNum)) {
-        handleSelectDay(dNum);
-      }
-    }
-  };
-  const [hoveredDay, setHoveredDay] = useState<{
-    day: number;
-    dayNumStr: string;
-    dateKey: string;
-    fullDate: string;
-    status: "online" | "offline" | "future";
-    uptimePct: number;
-    downtimePct: number;
-    visualUpPct: number;
-    visualDownPct: number;
-    totalDurationStr: string;
-    isToday: boolean;
-    isFuture?: boolean;
-    isInRange?: boolean;
-  } | null>(null);
-
   const periodInfo = useMemo(() => {
-    return parseReportPeriod(data?.period || dateRange);
-  }, [data?.period, dateRange]);
-
-  // Actual first active day of this gateway (never calculate or show fake days before device existed)
-  const minActiveDay = useMemo(() => {
-    const rawBreakdown = data?.daily_breakdown || [];
-    if (rawBreakdown.length > 0) {
-      return Math.max(periodInfo.startDay, rawBreakdown[0].day);
-    }
-    return periodInfo.startDay;
-  }, [data?.daily_breakdown, periodInfo.startDay]);
-
-  // Generate dynamic daily status bar chart items: full month timeline, percentage bars filled according to selected metric filter
-  const dailyStatusList = useMemo(() => {
-    const { daysInMonth, monthStr, yearStr, todayDay, isCurrentMonth } = periodInfo;
-    const minDay = minActiveDay;
-    const maxDay = periodInfo.endDay;
-    const breakdown = data?.daily_breakdown || [];
-
-    const totalDays = Math.max(daysInMonth, maxDay);
-    const list = [];
-    for (let day = 1; day <= totalDays; day++) {
-      const dayNumStr = day < 10 ? `0${day}` : `${day}`;
-      const dateKey = `${dayNumStr} ${monthStr}`;
-      const fullDate = `${dayNumStr} ${monthStr} ${yearStr}`;
-
-      const isInRange = day >= minDay && day <= maxDay;
-      const isFutureDate = Boolean(isCurrentMonth && todayDay && day > todayDay);
-      const hasBar = isInRange && !isFutureDate;
-
-      const daySla = breakdown.find((r) => r.day === day);
-
-      let status: "online" | "offline" | "future" = !hasBar ? "future" : "online";
-      let uptimePct = 100;
-      let downtimePct = 0;
-      let visualUpPct = 100;
-      let visualDownPct = 0;
-      let totalDurationStr = "0m";
-
-      if (hasBar && daySla) {
-        const obs = daySla.observation_min ?? ((daySla.uptime_min ?? 0) + (daySla.downtime_min ?? 0));
-        let up = 0;
-        let down = 0;
-
-        if (dailyViewMetric === "cpu_dvr") {
-          up = daySla.cpu_dvr_uptime_min ?? daySla.uptime_min ?? obs;
-          down = daySla.cpu_dvr_downtime_min ?? daySla.downtime_min ?? 0;
-        } else {
-          up = daySla.rec_uptime_min ?? (daySla as any).dvr_uptime_min ?? (daySla as any).recording_uptime_min ?? daySla.uptime_min ?? obs;
-          down = daySla.rec_downtime_min ?? (daySla as any).dvr_downtime_min ?? (daySla as any).recording_downtime_min ?? daySla.downtime_min ?? 0;
-        }
-
-        if (obs > 0) {
-          uptimePct = Math.min(100.0, Math.max(0.0, (up / obs) * 100.0));
-          downtimePct = Math.min(100.0, Math.max(0.0, 100.0 - uptimePct));
-        }
-
-        if (downtimePct > 0) {
-          status = "offline";
-          visualDownPct = Math.max(8, Math.round(downtimePct));
-          visualUpPct = 100 - visualDownPct;
-          const downMin = Math.round(down);
-          totalDurationStr = downMin >= 60 ? `${Math.floor(downMin / 60)}h ${downMin % 60}m` : `${downMin}m`;
-        } else {
-          status = "online";
-          visualUpPct = 100;
-          visualDownPct = 0;
-        }
-      }
-
-      list.push({
-        day,
-        dayNumStr,
-        dateKey,
-        fullDate,
-        status,
-        uptimePct: Math.round(uptimePct),
-        downtimePct: Math.round(downtimePct),
-        visualUpPct,
-        visualDownPct,
-        totalDurationStr,
-        isToday: Boolean(isCurrentMonth && todayDay && day === todayDay),
-        isFuture: isFutureDate,
-        isInRange,
-      });
-    }
-
-    return list;
-  }, [data?.daily_breakdown, periodInfo, minActiveDay, dailyViewMetric]);
-
-  // 1. Filter trouble events strictly within the active date range
-  const rangeFilteredEvents = useMemo(() => {
-    const rawEvents = data?.trouble_events || [];
-    const minDay = minActiveDay;
-    const maxDay = periodInfo.endDay || periodInfo.effectiveDays;
-    const month = periodInfo.monthStr.toLowerCase();
-    const targetMonthNum = MONTH_NAMES.findIndex((m) => m.toLowerCase() === month) + 1;
-
-    return rawEvents.filter((ev) => {
-      const trimmed = (ev.start_time || "").trim();
-      if (!trimmed) return true;
-
-      // Handle ISO format: "YYYY-MM-DD ..."
-      const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
-      if (isoMatch) {
-        const dNum = parseInt(isoMatch[3], 10);
-        const mNum = parseInt(isoMatch[2], 10);
-        if (targetMonthNum > 0 && mNum !== targetMonthNum) {
-          return false;
-        }
-        return dNum >= minDay && dNum <= maxDay;
-      }
-
-      // Handle legacy format: "DD MMM YYYY ..."
-      const parts = trimmed.split(" ");
-      if (parts.length >= 2) {
-        const dNum = parseInt(parts[0], 10);
-        const mStr = parts[1].toLowerCase().replace(".", "");
-        const isSameMonth = mStr.startsWith(month.slice(0, 3)) || month.startsWith(mStr.slice(0, 3));
-        if (!isNaN(dNum) && isSameMonth) {
-          return dNum >= minDay && dNum <= maxDay;
-        }
-        if (!isNaN(dNum) && !isSameMonth) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [data?.trouble_events, minActiveDay, periodInfo.endDay, periodInfo.effectiveDays, periodInfo.monthStr]);
-
-  // 2. Filter events matching the active subsystem (CPU-DVR vs Recording) & configured camera channels
-  const metricMatchedEvents = useMemo(() => {
-    const configuredCamIds = new Set(
-      (data?.camera_list || []).map((c: any) => String(c.id || c.channel || "").replace(/\D/g, ""))
-    );
-
-    const list = rangeFilteredEvents.filter((ev) => {
-      const metric = (ev.metric || "").toLowerCase().trim();
-
-      // Exclude HDD / Storage Full (normal 24/7 FIFO overwrite operation, does not generate recording downtime)
-      const titleUpper = (ev.title || "").toUpperCase();
-      const causeUpper = (ev.cause || "").toUpperCase();
-      if (titleUpper.includes("STORAGE FULL") || causeUpper.includes("HDD_FULL")) {
-        return false;
-      }
-
-      // Strictly filter out events referencing unconfigured camera channels
-      if (configuredCamIds.size > 0) {
-        const text = `${ev.title || ""} ${ev.description || ""} ${ev.cause || ""}`;
-        const match = text.match(/\b(?:kamera|camera|ch|channel)\s*#?\s*0*(\d+)\b/i);
-        if (match && !configuredCamIds.has(match[1])) {
-          return false;
-        }
-      }
-
-      if (dailyViewMetric === "recording") {
-        // Cascading: both direct recording/camera incidents AND cpu_dvr/gateway offline outages affect recording SLA
-        if (metric === "recording" || metric === "camera" || metric === "cpu_dvr" || metric === "dvr") {
-          return true;
-        }
-      } else if (dailyViewMetric === "cpu_dvr") {
-        if (metric === "recording" || metric === "camera") return false;
-        if (metric === "cpu_dvr" || metric === "dvr") return true;
-      }
-
-      const scope = getIncidentScope(ev);
-      if (scope !== "both" && scope !== dailyViewMetric) return false;
-
-      return true;
-    });
-
-    // Deduplicate by (start_time, end_time) to guarantee no duplicated rows
-    const seen = new Set<string>();
-    return list.filter((ev) => {
-      const timeKey = `${(ev.start_time || "").trim()}|${(ev.end_time || "").trim()}`;
-      if (seen.has(timeKey)) return false;
-      seen.add(timeKey);
-      return true;
-    });
-  }, [rangeFilteredEvents, dailyViewMetric, data?.camera_list]);
-
-  // Helper to test if an incident falls on or overlaps a given day number
-  const isEventOnDay = useCallback(
-    (ev: any, day: number): boolean => {
-      const dayNumStr = day < 10 ? `0${day}` : `${day}`;
-      const prefix = `${dayNumStr} ${periodInfo.monthStr}`;
-      const mIdx = MONTH_NAMES.findIndex(
-        (m) => m.toLowerCase() === periodInfo.monthStr.toLowerCase()
-      );
-      const mNum = mIdx !== -1 ? String(mIdx + 1).padStart(2, "0") : "11";
-      const isoPrefix = `${periodInfo.yearStr}-${mNum}-${dayNumStr}`;
-      const year = Number(periodInfo.yearStr) || new Date().getFullYear();
-      const dStart = new Date(year, mIdx, day, 0, 0, 0);
-      const dEnd = new Date(year, mIdx, day, 23, 59, 59, 999);
-
-      const trimmed = (ev.start_time || "").trim();
-      const startMatches =
-        trimmed.startsWith(isoPrefix) ||
-        trimmed.startsWith(prefix) ||
-        trimmed.startsWith(`${day} ${periodInfo.monthStr}`) ||
-        (ev.date_str && (ev.date_str === isoPrefix || ev.date_str.startsWith(prefix)));
-
-      if (startMatches) return true;
-
-      const isStillActive =
-        ev.status === "Active" ||
-        ev.status === "active" ||
-        ev.end_time === "-" ||
-        ev.end_time?.toLowerCase().includes("ongoing") ||
-        ev.end_time?.toLowerCase().includes("present");
-
-      if (isStillActive) {
-        const st = new Date(trimmed.replace(" ", "T"));
-        const now = new Date();
-        if (!isNaN(st.getTime())) {
-          return st.getTime() <= dEnd.getTime() && now.getTime() >= dStart.getTime();
-        }
-      } else if (ev.end_time && ev.end_time !== "-") {
-        const st = new Date(trimmed.replace(" ", "T"));
-        const et = new Date(ev.end_time.trim().replace(" ", "T"));
-        if (!isNaN(st.getTime()) && !isNaN(et.getTime())) {
-          return st.getTime() < dEnd.getTime() && et.getTime() > dStart.getTime();
-        }
-      }
-      return false;
-    },
-    [periodInfo.monthStr, periodInfo.yearStr]
-  );
-
-  // 3. Extract distinct date options for trouble event filter dropdown
-  const uniqueDateOptions = useMemo(() => {
-    const list: { day: number; label: string; count: number }[] = [];
-    for (let d = periodInfo.endDay; d >= periodInfo.startDay; d--) {
-      const dayNumStr = d < 10 ? `0${d}` : `${d}`;
-      const label = `${dayNumStr} ${periodInfo.monthStr} ${periodInfo.yearStr}`;
-      const count = metricMatchedEvents.filter((ev) => isEventOnDay(ev, d)).length;
-      if (count > 0 || d === selectedBarDay) {
-        list.push({ day: d, label, count });
-      }
-    }
-    return list;
-  }, [metricMatchedEvents, isEventOnDay, periodInfo.startDay, periodInfo.endDay, periodInfo.monthStr, periodInfo.yearStr, selectedBarDay]);
-
-  // 4. Filter trouble events by selected date (timeline bar click or dropdown selection)
-  const filteredEvents = useMemo(() => {
-    if (selectedBarDay !== null) {
-      return metricMatchedEvents.filter((ev) => isEventOnDay(ev, selectedBarDay));
-    }
-    return metricMatchedEvents;
-  }, [metricMatchedEvents, selectedBarDay, isEventOnDay]);
-
-  // 5. Strictly sort descending: Active first on top, followed by newest resolved events
-  const sortedEvents = useMemo(() => {
-    return [...filteredEvents].sort((a, b) => {
-      const aIsActive =
-        a.status === "Active" ||
-        a.status === "active" ||
-        a.end_time?.toLowerCase().includes("ongoing") ||
-        a.end_time?.toLowerCase().includes("present");
-      const bIsActive =
-        b.status === "Active" ||
-        b.status === "active" ||
-        b.end_time?.toLowerCase().includes("ongoing") ||
-        b.end_time?.toLowerCase().includes("present");
-      if (aIsActive && !bIsActive) return -1;
-      if (!aIsActive && bIsActive) return 1;
-
-      const aTime = a.epoch || (a.start_time ? new Date(a.start_time.replace(" ", "T")).getTime() : 0);
-      const bTime = b.epoch || (b.start_time ? new Date(b.start_time.replace(" ", "T")).getTime() : 0);
-      return bTime - aTime;
-    });
-  }, [filteredEvents]);
-
-  // Filter Rincian SLA to only show active days between minActiveDay and effectiveDays
-  const isNoDvr = (data as any)?.has_dvr === false || data?.dvr_model === "Not Installed" || (data as any)?.kamera_channels === 0;
+    const parsed = parseReportPeriod(dateRange || data?.period);
+    const now = new Date();
+    return {
+      ...parsed,
+      todayDay: parsed.isCurrentMonth ? now.getDate() : -1,
+    };
+  }, [dateRange, data?.period]);
 
   const activeDailyBreakdown = useMemo(() => {
-    if (isNoDvr) return [];
-    const allRows = data?.daily_breakdown || [];
-    const minDay = minActiveDay;
-    const maxDay = periodInfo.effectiveDays;
-    return allRows.filter((row) => row.day >= minDay && row.day <= maxDay);
-  }, [data?.daily_breakdown, minActiveDay, periodInfo.effectiveDays, isNoDvr]);
+    return (data?.daily_breakdown || []).filter(
+      (r) => Number(r.observation_min || 0) > 0,
+    );
+  }, [data?.daily_breakdown]);
 
-  // Dynamic top cards metrics responding to timeline selection / active observation period
-  const dvrMetrics = useMemo(() => {
-    if (isNoDvr) {
-      return {
-        periodStr: periodInfo.periodLabel || "Period",
-        periodHoursStr: "Standalone Device",
-        cpuDvrUptime: "N/A",
-        cpuDvrUptimePct: "N/A",
-        cpuDvrOffline: "N/A",
-        cpuDvrOfflinePct: "N/A",
-        successRate: "N/A",
-        successRateChecks: "-",
-        recUptime: "N/A",
-        recUptimePct: "N/A",
-        recOffline: "N/A",
-        recOfflinePct: "N/A",
-        eventsCount: 0,
-      };
+  const breakdownByDay = useMemo(() => {
+    const map = new Map<number, (typeof activeDailyBreakdown)[number]>();
+    for (const row of activeDailyBreakdown) {
+      if (row.day != null) map.set(Number(row.day), row);
     }
-    if (selectedBarDay !== null) {
-      const dayRow = activeDailyBreakdown.find((r) => r.day === selectedBarDay);
-      const dayEvents = filteredEvents;
-      if (dayRow) {
-        const obsMin = dayRow.observation_min ?? ((dayRow.uptime_min ?? 0) + (dayRow.downtime_min ?? 0));
-        const upMin = dayRow.cpu_dvr_uptime_min ?? dayRow.uptime_min ?? obsMin;
-        const downMin = dayRow.cpu_dvr_downtime_min ?? dayRow.downtime_min ?? 0;
-        const sr = dayRow.cpu_dvr_success_rate ?? dayRow.success_rate ?? (obsMin > 0 ? (upMin / obsMin) * 100 : 100);
-        const dayStr = dayRow.date;
-        const obsHrs = (obsMin / 60.0).toFixed(1);
+    return map;
+  }, [activeDailyBreakdown]);
 
-        const recUpMin = dayRow.rec_uptime_min ?? upMin;
-        const recDownMin = dayRow.rec_downtime_min ?? downMin;
-        const recSr = dayRow.rec_success_rate ?? sr;
-
-        return {
-          periodStr: dayStr,
-          periodHoursStr: `Total ${obsHrs} Hours`,
-          cpuDvrUptime: `${Math.floor(upMin / 60)}h ${Math.round(upMin % 60)}m`,
-          cpuDvrUptimePct: `${sr.toFixed(1)}%`,
-          cpuDvrOffline: `${Math.floor(downMin / 60)}h ${Math.round(downMin % 60)}m`,
-          cpuDvrOfflinePct: `${(100.0 - sr).toFixed(1)}%`,
-          successRate: `${sr.toFixed(1)}%`,
-          successRateChecks: `(1 / 1 day)`,
-          recUptime: `${Math.floor(recUpMin / 60)}h ${Math.round(recUpMin % 60)}m`,
-          recUptimePct: `${recSr.toFixed(1)}%`,
-          recOffline: `${Math.floor(recDownMin / 60)}h ${Math.round(recDownMin % 60)}m`,
-          recOfflinePct: `${(100.0 - recSr).toFixed(1)}%`,
-          eventsCount: dayEvents.length,
-        };
-      }
+  const effectivePeriodStr = useMemo(() => {
+    if (activeDailyBreakdown.length >= 2) {
+      return `${activeDailyBreakdown[0].date} - ${activeDailyBreakdown[activeDailyBreakdown.length - 1].date}`;
     }
-
-    const count = activeDailyBreakdown.length;
-    let totalObsMin = 0;
-    let totalUpMin = 0;
-    let totalDownMin = 0;
-    let totalRecUpMin = 0;
-    let totalRecDownMin = 0;
-
-    activeDailyBreakdown.forEach((r) => {
-      const obs = r.observation_min ?? ((r.uptime_min ?? 0) + (r.downtime_min ?? 0));
-      totalObsMin += obs;
-      totalUpMin += (r.cpu_dvr_uptime_min ?? r.uptime_min ?? obs);
-      totalDownMin += (r.cpu_dvr_downtime_min ?? r.downtime_min ?? 0);
-      totalRecUpMin += (r.rec_uptime_min ?? r.uptime_min ?? obs);
-      totalRecDownMin += (r.rec_downtime_min ?? r.downtime_min ?? 0);
-    });
-
-    const avgSr = totalObsMin > 0 ? (totalUpMin / totalObsMin) * 100 : (data?.cpu_dvr_uptime_pct ? parseFloat(data.cpu_dvr_uptime_pct) : 100);
-    const avgRecSr = totalObsMin > 0 ? (totalRecUpMin / totalObsMin) * 100 : (data?.rec_uptime_pct ? parseFloat(data.rec_uptime_pct) : 100);
-
-    const firstDay = activeDailyBreakdown[0];
-    const lastDay = activeDailyBreakdown[activeDailyBreakdown.length - 1];
-    const activeRangeStr = firstDay && lastDay && firstDay.date !== lastDay.date
-      ? `${firstDay.date} - ${lastDay.date}`
-      : (firstDay?.date || periodInfo.effectivePeriodStr);
-
-    const totalObsHrs = (totalObsMin / 60.0).toFixed(1);
-
-    return {
-      periodStr: activeRangeStr,
-      periodHoursStr: data?.period_hours || `Total ${totalObsHrs} Hours`,
-      cpuDvrUptime: data?.cpu_dvr_uptime || `${Math.floor(totalUpMin / 60)}h ${Math.round(totalUpMin % 60)}m`,
-      cpuDvrUptimePct: `${avgSr.toFixed(1)}%`,
-      cpuDvrOffline: data?.cpu_dvr_offline || `${Math.floor(totalDownMin / 60)}h ${Math.round(totalDownMin % 60)}m`,
-      cpuDvrOfflinePct: `${(100.0 - avgSr).toFixed(1)}%`,
-      successRate: `${avgSr.toFixed(1)}%`,
-      successRateChecks: `(${count} / ${count} days)`,
-      recUptime: data?.rec_uptime || `${Math.floor(totalRecUpMin / 60)}h ${Math.round(totalRecUpMin % 60)}m`,
-      recUptimePct: `${avgRecSr.toFixed(1)}%`,
-      recOffline: data?.rec_tidak_merekam || `${Math.floor(totalRecDownMin / 60)}h ${Math.round(totalRecDownMin % 60)}m`,
-      recOfflinePct: `${(100.0 - avgRecSr).toFixed(1)}%`,
-      eventsCount: metricMatchedEvents.length,
-    };
-  }, [selectedBarDay, activeDailyBreakdown, filteredEvents, metricMatchedEvents.length, data, periodInfo.effectivePeriodStr]);
-
-  // When a day bar is clicked, filter Rincian SLA to only that day; otherwise show all active days up to today
-  const displayedBreakdown = useMemo(() => {
-    if (selectedBarDay !== null) {
-      return activeDailyBreakdown.filter((r) => r.day === selectedBarDay);
+    if (activeDailyBreakdown.length === 1) {
+      return activeDailyBreakdown[0].date;
     }
-    return activeDailyBreakdown;
-  }, [activeDailyBreakdown, selectedBarDay]);
+    return data?.period || dateRange || "-";
+  }, [activeDailyBreakdown, data?.period, dateRange]);
 
-  // Compute footer summary dynamically for displayed SLA rows (CPU - DVR vs Recording)
-  const displayedSummary = useMemo(() => {
-    const isCpu = dailyViewMetric === "cpu_dvr";
-    const count = displayedBreakdown.length;
-    if (count === 0) return null;
-
-    let totalUptime = 0;
-    let totalDowntime = 0;
-    displayedBreakdown.forEach((r) => {
-      if (isCpu) {
-        totalUptime += (r.cpu_dvr_uptime_min ?? r.uptime_min ?? 0);
-        totalDowntime += (r.cpu_dvr_downtime_min ?? r.downtime_min ?? 0);
+  const { cpuDvrEvents, recEvents } = useMemo(() => {
+    const all = data?.trouble_events || [];
+    const cpu: IDVRTroubleEventItem[] = [];
+    const standaloneRec: IDVRTroubleEventItem[] = [];
+    for (const ev of all) {
+      const m = String(ev.metric || "").toLowerCase();
+      const cat = String(ev.category || "").toLowerCase();
+      if (m === "cpu_dvr" || cat.includes("cpu")) {
+        cpu.push(ev);
       } else {
-        totalUptime += ((r as any).dvr_uptime_min ?? (r as any).recording_uptime_min ?? r.uptime_min ?? 0);
-        totalDowntime += ((r as any).dvr_downtime_min ?? (r as any).recording_downtime_min ?? r.downtime_min ?? 0);
+        standaloneRec.push(ev);
       }
+    }
+    // Recording downtime includes both standalone recording/camera incidents AND cascaded CPU–DVR disconnects.
+    // Merge both into Recording & Cameras tab (deduplicating exact same start_time) so Incident History == Not Record duration 100%.
+    const seenRecStarts = new Set(standaloneRec.map((e) => String(e.start_time || "").slice(0, 16)));
+    const rec: IDVRTroubleEventItem[] = [...standaloneRec];
+    for (const cEv of cpu) {
+      const key = String(cEv.start_time || "").slice(0, 16);
+      if (!seenRecStarts.has(key)) {
+        rec.push(cEv);
+        seenRecStarts.add(key);
+      }
+    }
+    rec.sort((a, b) => {
+      const aAct = String(a.status || "").toLowerCase() === "active" ? 0 : 1;
+      const bAct = String(b.status || "").toLowerCase() === "active" ? 0 : 1;
+      if (aAct !== bAct) return aAct - bAct;
+      return String(b.start_time || "").localeCompare(String(a.start_time || ""));
     });
+    return { cpuDvrEvents: cpu, recEvents: rec };
+  }, [data?.trouble_events]);
 
-    const totalObs = totalUptime + totalDowntime;
-    const avgSuccessRate = totalObs > 0 ? (totalUptime / totalObs) * 100 : 0;
-    const isSuccess = avgSuccessRate >= 98.0;
+  const visibleEvents = useMemo(() => {
+    const base = activeTab === "cpu_dvr" ? cpuDvrEvents : recEvents;
+    if (selectedDay === null) return base;
+    const dd = String(selectedDay).padStart(2, "0");
+    return base.filter((ev) => {
+      const ds = String(ev.date_str || ev.start_time || "");
+      return ds.slice(8, 10) === dd;
+    });
+  }, [activeTab, cpuDvrEvents, recEvents, selectedDay]);
 
-    return {
-      count,
-      totalObs,
-      totalUptime,
-      totalDowntime,
-      avgSuccessRate,
-      isSuccess,
-    };
-  }, [displayedBreakdown, dailyViewMetric]);
-
-  // Grouped daily recording data for all active days in the period
+  // Build expandable per-day Daily Recording Status Record (date -> camera channels)
   const dailyRecordingGroups = useMemo(() => {
-    const rawList = data?.camera_list || [];
-    const totalCam = data?.kamera_total || (rawList.length > 0 ? rawList.length : 4);
-
     const baseCams =
-      rawList.length > 0
-        ? rawList
-        : Array.from({ length: totalCam }, (_, i) => ({
-            id: String(i + 1),
-            name: `Camera 0${i + 1}`,
-            resolution: "1080P",
-            is_online: i < (data?.kamera_online ?? 2),
-            recording_status: i < (data?.kamera_online ?? 2) ? "RECORD" : "NOT_RECORD",
+      data?.camera_list && data.camera_list.length > 0
+        ? data.camera_list
+        : Array.from({ length: data?.kamera_total || 0 }, (_, idx) => ({
+            id: String(idx + 1),
+            channel: String(idx + 1),
+            name: `Camera 0${idx + 1}`,
+            resolution: "-",
+            is_online: idx < (data?.kamera_online || 0),
+            recording_status: idx < (data?.kamera_online || 0) ? "RECORD" : "NOT_RECORD",
           }));
 
-    return activeDailyBreakdown.map((row) => {
-      // Real observation duration from actual telemetry (never hardcoded 1440m)
-      const dayObsMin = row.observation_min ?? ((row.uptime_min ?? 0) + (row.downtime_min ?? 0));
-      // Durasi online komunikasi DVR pada hari tersebut (durasi DVR aktif dapat merekam)
-      const dvrDownMin = Math.min(
-        dayObsMin,
-        Math.max(
-          0,
-          row.rec_downtime_min ??
-            row.cpu_dvr_downtime_min ??
-            row.downtime_min ??
-            0
-        )
-      );
-      const dvrUpMin = Math.max(0, dayObsMin - dvrDownMin);
-      const dvrRate = dayObsMin > 0 ? (dvrUpMin / dayObsMin) * 100.0 : 0.0;
+    const targetRows =
+      selectedDay !== null
+        ? activeDailyBreakdown.filter((r) => r.day === selectedDay)
+        : activeDailyBreakdown;
 
-      // Status historis hari tersebut: jika downtime 0, maka seluruh kamera online merekam (RECORD)
-      const isDayHealthy = dvrDownMin === 0 && dvrRate >= 98.0;
-      const isDayFullyDown = dvrUpMin === 0 || dvrRate === 0.0;
+    return targetRows.map((row) => {
+      const isToday = row.day === periodInfo.todayDay;
+      const dayObs = Number(row.observation_min || 0);
+      const recUp = Number(row.rec_uptime_min ?? row.uptime_min ?? dayObs);
+      const recDown = Number(row.rec_downtime_min ?? row.downtime_min ?? 0);
+      const recRate = Number(
+        row.rec_success_rate ??
+          row.success_rate ??
+          (dayObs > 0 ? (recUp / dayObs) * 100 : 100),
+      );
+      const dayCpuDvrDown = Number(row.cpu_dvr_downtime_min ?? 0);
+      const isDayHealthy = recDown <= 0;
+      const isDayFullyDown = recUp <= 0 && dayObs > 0;
 
       const cams = baseCams.map((c: any, idx: number) => {
-        const camId = c.id || String(idx + 1);
-        const camName = c.name || `Camera 0${camId}`;
-        const resolution = c.resolution || c.resolution_raw || "1080P";
-        const isCamOnline = c.is_online !== false;
+        const isCamOnline = Boolean(c.is_online);
+        const camIsRec =
+          String(c.recording_status || "").toUpperCase() === "RECORD";
+        const camStallMin =
+          typeof c.active_stall_minutes === "number" && c.active_stall_minutes > 0
+            ? c.active_stall_minutes
+            : null;
 
-        let isRecording = false;
-        let uptimeMin = 0;
-        let downtimeMin = 0;
-        let successRate = 0.0;
+        let upM = recUp;
+        let dnM = recDown;
+        let sr = recRate;
+        let status: "RECORD" | "PARTIAL" | "STOPPED" | "NO VIDEO" | "NOT RECORD" =
+          "RECORD";
 
-        if (isDayHealthy) {
-          if (isCamOnline) {
-            isRecording = true;
-            uptimeMin = dayObsMin;
-            downtimeMin = 0;
-            successRate = 100.0;
+        if (isDayFullyDown) {
+          upM = 0;
+          dnM = dayObs;
+          sr = 0;
+          status = isToday && !isCamOnline ? "NO VIDEO" : "NOT RECORD";
+        } else if (isDayHealthy) {
+          // Historical (or healthy today): never stamp today's live stall onto past 100% days!
+          upM = dayObs;
+          dnM = 0;
+          sr = 100.0;
+          if (isToday && !isCamOnline) {
+            status = "NO VIDEO";
+          } else if (isToday && !camIsRec) {
+            status = "STOPPED";
           } else {
-            isRecording = false;
-            uptimeMin = 0;
-            downtimeMin = dayObsMin;
-            successRate = 0.0;
+            status = "RECORD";
           }
-        } else if (isDayFullyDown) {
-          isRecording = false;
-          uptimeMin = 0;
-          downtimeMin = dayObsMin;
-          successRate = 0.0;
         } else {
-          // Hari dengan gangguan parsial
-          if (isCamOnline) {
-            uptimeMin = dvrUpMin;
-            downtimeMin = dvrDownMin;
-            successRate = dvrRate;
-            isRecording = dvrRate >= 98.0;
+          // Partial recording day (recorded part of the day, interrupted for recDown)
+          if (isToday && camStallMin !== null && dayObs > 0) {
+            dnM = Math.min(dayObs, Math.max(dayCpuDvrDown, camStallMin));
+            upM = Math.max(0, dayObs - dnM);
+            sr = Math.round((upM / dayObs) * 1000) / 10;
           } else {
-            uptimeMin = 0;
-            downtimeMin = dayObsMin;
-            successRate = 0.0;
-            isRecording = false;
+            upM = recUp;
+            dnM = recDown;
+            sr = recRate;
+          }
+          if (isToday && !isCamOnline) {
+            status = "NO VIDEO";
+          } else if (isToday && !camIsRec) {
+            status = "STOPPED";
+          } else {
+            status = "PARTIAL";
           }
         }
 
-        const isSuccess = successRate >= 98.0;
-
         return {
-          no: idx + 1,
-          id: camId,
-          channel: `Ch ${camId}`,
-          name: camName,
-          resolution,
-          isOnline: isCamOnline,
-          recordingStatus: isRecording
-            ? "RECORD"
-            : !isCamOnline
-            ? "NO VIDEO"
-            : "NOT RECORD",
-          observationMin: dayObsMin,
-          uptimeMin,
-          downtimeMin,
-          successRate,
-          isSuccess,
+          id: String(c.id || c.channel || idx + 1),
+          channel: `CH ${c.channel || c.id || idx + 1}`,
+          name: c.name || `Camera 0${idx + 1}`,
+          resolution: c.resolution || "-",
+          status,
+          upM,
+          dnM,
+          sr,
         };
       });
 
-      const recordingCount = cams.filter((c) => c.recordingStatus === "RECORD").length;
-      const totalCams = cams.length;
-      const totalObsMin = cams.reduce((acc, c) => acc + c.observationMin, 0);
-      const totalUpMin = cams.reduce((acc, c) => acc + c.uptimeMin, 0);
-      const totalDownMin = cams.reduce((acc, c) => acc + c.downtimeMin, 0);
-      const avgRate = totalObsMin > 0 ? (totalUpMin / totalObsMin) * 100.0 : 0.0;
-      const isDaySuccess = avgRate >= 98.0;
+      const liveStoppedCount = isToday
+        ? cams.filter((c) => c.status === "STOPPED" || c.status === "NO VIDEO").length
+        : 0;
 
-      const avgUpMin = totalCams > 0 ? totalUpMin / totalCams : 0;
-      const avgDownMin = totalCams > 0 ? totalDownMin / totalCams : 0;
+      let dayBadgeText = `All ${cams.length} Cams Recording`;
+      let dayBadgeTone: "green" | "amber" | "red" = "green";
+      if (isDayFullyDown) {
+        dayBadgeText = "Not Recording (All Day)";
+        dayBadgeTone = "red";
+      } else if (recDown > 0) {
+        dayBadgeText =
+          liveStoppedCount > 0
+            ? `Interrupted · ${formatMinsToHm(recDown)} Not Record (Stopped)`
+            : `Interrupted · ${formatMinsToHm(recDown)} Not Record`;
+        dayBadgeTone = liveStoppedCount > 0 || recRate < 98.0 ? "red" : "amber";
+      } else if (liveStoppedCount > 0) {
+        dayBadgeText = `${cams.length - liveStoppedCount} / ${cams.length} Recording (Live Issue)`;
+        dayBadgeTone = "amber";
+      }
 
       return {
         day: row.day,
         date: row.date,
-        day_name: row.day_name,
-        isToday: row.day === periodInfo.effectiveDays,
-        dayObsMin,
-        totalCams,
-        recordingCount,
-        avgUpMin,
-        avgDownMin,
-        totalObsMin,
-        totalUpMin,
-        totalDownMin,
-        avgRate,
-        isDaySuccess,
+        dayName: row.day_name,
+        recUp,
+        recDown,
+        recRate,
+        dayBadgeText,
+        dayBadgeTone,
+        totalCams: cams.length,
         cams,
       };
     });
-  }, [activeDailyBreakdown, data?.camera_list, data?.kamera_total, data?.kamera_online, periodInfo.effectiveDays]);
+  }, [activeDailyBreakdown, data?.camera_list, data?.kamera_total, data?.kamera_online, selectedDay, periodInfo.todayDay]);
 
-  // When selectedBarDay is set (clicked from timeline or SLA breakdown table), filter to that day; otherwise show all active days
-  const displayedRecordingGroups = useMemo(() => {
-    if (selectedBarDay !== null) {
-      return dailyRecordingGroups.filter((g) => g.day === selectedBarDay);
-    }
-    return dailyRecordingGroups;
-  }, [dailyRecordingGroups, selectedBarDay]);
-
-  // Expand / collapse state for tree list (per-day toggle)
-  const [expandedDays, setExpandedDays] = useState<Record<number, boolean>>({});
-
-  // When dailyRecordingGroups loads or selectedBarDay changes, auto-expand target day
-  useEffect(() => {
-    if (selectedBarDay !== null) {
-      setExpandedDays((prev) => ({ ...prev, [selectedBarDay]: true }));
-    } else if (dailyRecordingGroups.length > 0) {
-      // Default: expand the latest date
-      const latestDay = dailyRecordingGroups[dailyRecordingGroups.length - 1].day;
-      setExpandedDays((prev) => ({ ...prev, [latestDay]: true }));
-    }
-  }, [selectedBarDay, dailyRecordingGroups]);
-
-  const toggleExpandDay = (day: number) => {
-    setExpandedDays((prev) => ({
-      ...prev,
-      [day]: !prev[day],
-    }));
+  const toggleRecDay = (day: number) => {
+    setExpandedRecDays((prev) => ({ ...prev, [day]: !prev[day] }));
   };
 
-  // Overall footer summary for displayed recording groups
-  const overallRecordingSummary = useMemo(() => {
-    if (displayedRecordingGroups.length === 0) return null;
-    const daysCount = displayedRecordingGroups.length;
-    const totalDayObs = displayedRecordingGroups.reduce((acc, g) => acc + g.dayObsMin, 0);
-    const totalAvgUptime = displayedRecordingGroups.reduce((acc, g) => acc + g.avgUpMin, 0);
-    const totalAvgDowntime = displayedRecordingGroups.reduce((acc, g) => acc + g.avgDownMin, 0);
+  const allRecExpanded =
+    dailyRecordingGroups.length > 0 &&
+    dailyRecordingGroups.every((g) => Boolean(expandedRecDays[g.day]));
 
-    const totalObs = displayedRecordingGroups.reduce((acc, g) => acc + g.totalObsMin, 0);
-    const totalUptime = displayedRecordingGroups.reduce((acc, g) => acc + g.totalUpMin, 0);
-    const totalDowntime = displayedRecordingGroups.reduce((acc, g) => acc + g.totalDownMin, 0);
-    const avgRate = totalObs > 0 ? (totalUptime / totalObs) * 100.0 : 0.0;
-    const isSuccess = avgRate >= 98.0;
-    const totalCamsSum = displayedRecordingGroups.reduce((acc, g) => acc + g.totalCams, 0);
-    const totalActiveCamsSum = displayedRecordingGroups.reduce((acc, g) => acc + g.recordingCount, 0);
-
-    return {
-      daysCount,
-      totalDayObs,
-      totalAvgUptime,
-      totalAvgDowntime,
-      totalObs,
-      totalUptime,
-      totalDowntime,
-      avgRate,
-      isSuccess,
-      totalCamsSum,
-      totalActiveCamsSum,
-    };
-  }, [displayedRecordingGroups]);
+  const toggleExpandAllRecDays = () => {
+    if (allRecExpanded) {
+      setExpandedRecDays({});
+    } else {
+      const next: Record<number, boolean> = {};
+      for (const g of dailyRecordingGroups) next[g.day] = true;
+      setExpandedRecDays(next);
+    }
+  };
 
   if (!gatewayId) return null;
 
   if (isLoading) {
     return (
-      <div className="bg-white dark:bg-[#070e1d] text-slate-800 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-xl p-8 flex items-center justify-center">
+      <div className="bg-white dark:bg-[#070e1d] rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-sm p-8 flex items-center justify-center">
         <div className="flex items-center gap-3 text-slate-500 text-sm">
-          <div className="size-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
-          <span>Loading DVR/NVR performance data...</span>
+          <Loader2 className="size-4 animate-spin text-blue-500" />
+          <span>Loading DVR performance details...</span>
         </div>
       </div>
     );
@@ -879,56 +558,72 @@ export const DVRReportDetailCard: React.FC<DVRReportDetailCardProps> = ({
 
   if (!data) {
     return (
-      <div className="bg-white dark:bg-[#070e1d] rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-xl p-6 text-center text-slate-500 dark:text-slate-400 text-sm">
-        DVR performance data for gateway {gatewayId} not found.
+      <div className="bg-white dark:bg-[#070e1d] rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-sm p-6 text-center text-slate-500 text-sm">
+        DVR performance data for device {gatewayId} not found.
       </div>
     );
   }
 
   const d = data;
+  const isWhite = (d.type || "").toLowerCase().includes("putih") || (d.type || "").toLowerCase().includes("white");
+  const isOnline = String(d.status || "").toLowerCase() === "online";
+  const cpuDvrConnected = String(d.cpu_dvr_status || "Connected").toLowerCase() === "connected";
 
-  const isWhite = (d.type || "").includes("Putih");
+  const cpuPctNum = parseFloat(String(d.cpu_dvr_uptime_pct || "100").replace("%", "")) || 0;
+  const recPctNum = parseFloat(String(d.rec_uptime_pct || "100").replace("%", "")) || 0;
+
+  const camTot = d.kamera_total ?? 0;
+  const camOn = d.kamera_online ?? 0;
+  const camLoss = Math.max(0, camTot - camOn);
+  const cameras = d.camera_list || [];
+
+  const totalTabIncidents = activeTab === "cpu_dvr" ? cpuDvrEvents.length : recEvents.length;
 
   return (
-    <div className="bg-white dark:bg-[#070e1d] text-slate-800 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-xl p-4 sm:p-5 space-y-4 font-sans transition-all duration-300">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800/80">
-        <div className="flex items-center gap-2.5">
-          <div className="size-7 rounded-lg bg-blue-500/15 border border-blue-500/25 flex items-center justify-center text-blue-600 dark:text-blue-400">
-            <FileSpreadsheet className="size-4" />
-          </div>
-          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight">
-            Detail Device &ndash; {d.location || d.id}
+    <div className="bg-white dark:bg-[#070e1d] text-slate-800 dark:text-slate-100 rounded-2xl border border-slate-200 dark:border-slate-800/90 shadow-sm p-4 sm:p-5 space-y-4 font-sans">
+      {/* 1. Clean Minimal Header */}
+      <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-tight truncate">
+            {d.location || d.id}
           </h2>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#00c875]/15 dark:bg-[#00c875]/20 text-[#00c875] border border-[#00c875]/30">
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0 ${
+              isOnline
+                ? "bg-[#00c875]/15 text-[#00c875]"
+                : "bg-[#e2445c]/15 text-[#e2445c]"
+            }`}
+          >
+            <span
+              className={`size-1.5 rounded-full ${
+                isOnline ? "bg-[#00c875]" : "bg-[#e2445c]"
+              }`}
+            />
             {d.status}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportPdf}
             disabled={isExportingPdf}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all shadow-xs ${
-              isExportingPdf
-                ? "bg-blue-500/20 text-[#0073ea] dark:text-[#00d2ff] border-blue-500/40 cursor-wait"
-                : "bg-blue-500/10 hover:bg-blue-500/20 text-[#0073ea] dark:text-[#00d2ff] border-blue-500/30 cursor-pointer active:scale-95"
-            }`}
-            title="Export Device Detail to PDF"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-500/10 hover:bg-blue-500/20 text-[#0073ea] dark:text-[#00d2ff] border border-blue-500/25 transition-colors cursor-pointer disabled:opacity-60"
           >
             {isExportingPdf ? (
               <Loader2 className="size-3.5 animate-spin" />
             ) : (
               <FileDown className="size-3.5" />
             )}
-            <span>{isExportingPdf ? "Exporting..." : "Export"}</span>
+            <span>{isExportingPdf ? "Exporting..." : "Export PDF"}</span>
           </button>
 
           {onClose && (
             <button
+              type="button"
               onClick={onClose}
               className="text-slate-400 hover:text-slate-700 dark:hover:text-white p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors cursor-pointer"
-              title="Close Details"
+              title="Close"
             >
               <X className="size-4" />
             </button>
@@ -936,1227 +631,885 @@ export const DVRReportDetailCard: React.FC<DVRReportDetailCardProps> = ({
         </div>
       </div>
 
-      {/* CPU - NVR Disconnected Notice Banner */}
-      {((d as any).cpu_dvr_status === "Not Connected" || (d as any).is_last_known) && (
-        <div className="p-3 rounded-xl bg-amber-500/10 dark:bg-amber-500/15 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-amber-800 dark:text-amber-200 animate-in fade-in duration-200">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>
-              <strong>CPU to NVR Disconnected</strong> (Port 80 ISAPI timeout / unreachable). Storage, HDD capacity, and camera channels represent the <strong>last known recorded state</strong> prior to disconnection.
-            </span>
-          </div>
-          {(d as any).last_connected_at && (
-            <span className="font-mono text-[11px] text-amber-700 dark:text-amber-300 shrink-0">
-              Last connected: {(d as any).last_connected_at}
-            </span>
-          )}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-stretch">
-        <div className="xl:col-span-4 bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row xl:flex-row gap-4 items-center sm:items-start xl:items-start justify-between shadow-xs">
-          <div className="flex flex-col items-center justify-center shrink-0 pt-1">
-            <SmartBoxIsometricIllustration isWhite={isWhite} />
-          </div>
-
-          <div className="flex-1 min-w-0 space-y-2 w-full">
-            <div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-wide leading-tight truncate" title={d.location}>
-                {d.location}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 font-mono font-medium truncate" title={d.id}>
-                {d.id}
-              </p>
+      {/* 2. Top Executive Row: Left Device Profile + Right 2+4 Bento Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Left: Device Profile Card */}
+        <div className="lg:col-span-4 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/50 dark:bg-[#0b1325] p-4 flex flex-col justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="shrink-0">
+              <SmartBoxIsometricIllustration
+                isWhite={isWhite}
+                className="w-16 h-14"
+              />
             </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                {d.location || d.id}
+              </div>
+              <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-0.5">
+                {d.id} &middot; {isWhite ? "SmartBox White" : "SmartBox Black"}
+              </div>
+            </div>
+          </div>
 
-            <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300 font-normal pt-1">
-              <div className="grid grid-cols-[100px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">Type</span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium truncate">: {d.type}</span>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 pt-3 border-t border-slate-200/70 dark:border-slate-800/70">
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Client
               </div>
-              <div className="grid grid-cols-[100px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">DVR/NVR</span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium truncate">: {d.dvr_model}</span>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate">
+                {d.customer || "-"}
               </div>
-              <div className="grid grid-cols-[100px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">Camera Count</span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium">: {d.kamera_channels}</span>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                DVR / NVR
               </div>
-              <div className="grid grid-cols-[100px_1fr] items-center">
-                <span className="text-slate-500 dark:text-slate-400 text-[11px]">HDD Capacity</span>
-                <span className="text-slate-800 dark:text-slate-200 text-[11px] font-medium">
-                  : {d.storage_capacity}
-                  {(d as any).is_last_known && (
-                    <span className="ml-1 text-[10px] font-normal text-slate-400 font-sans">
-                      (Last)
-                    </span>
-                  )}
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate" title={d.dvr_model || "-"}>
+                {d.dvr_model || "-"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                CPU &ndash; DVR
+              </div>
+              <div className="text-xs font-semibold mt-0.5 flex items-center gap-1.5">
+                <span
+                  className={`size-1.5 rounded-full ${
+                    cpuDvrConnected ? "bg-[#00c875]" : "bg-[#e2445c]"
+                  }`}
+                />
+                <span className={cpuDvrConnected ? "text-[#00c875]" : "text-[#e2445c]"}>
+                  {d.cpu_dvr_status || (cpuDvrConnected ? "Connected" : "Not Connected")}
                 </span>
               </div>
             </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Channels
+              </div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                {camOn} / {camTot} Online
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                HDD Capacity
+              </div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                {d.storage_capacity || "-"}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                HDD Used
+              </div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5">
+                {d.storage_used_pct !== null && d.storage_used_pct !== undefined
+                  ? `${d.storage_used_pct}%`
+                  : "-"}
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="xl:col-span-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-          {/* Card 1: Periode */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300">
-                <Calendar className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Period</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-xs font-bold text-slate-900 dark:text-white leading-tight">
-                {dvrMetrics.periodStr}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {dvrMetrics.periodHoursStr}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 2: CPU – DVR Uptime */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <Cpu className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">CPU – DVR Uptime</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#00c875] leading-tight">
-                {dvrMetrics.cpuDvrUptime}
-              </div>
-              <div className="text-[11px] font-semibold text-[#00c875] mt-0.5">
-                {dvrMetrics.cpuDvrUptimePct}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 3: CPU – DVR Offline */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-rose-500/15 flex items-center justify-center text-[#e2445c]">
-                <XCircle className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">CPU – DVR Offline</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#e2445c] leading-tight">
-                {dvrMetrics.cpuDvrOffline}
-              </div>
-              <div className="text-[11px] font-semibold text-[#e2445c] mt-0.5">
-                {dvrMetrics.cpuDvrOfflinePct}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 4: Success Rate */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <CheckCircle2 className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Success Rate</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#00c875] leading-tight">
-                {dvrMetrics.successRate}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {dvrMetrics.successRateChecks}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 5: Total Incidents */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-amber-500/15 flex items-center justify-center text-[#f59e0b]">
-                <AlertCircle className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Total Incidents</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#f59e0b] leading-tight">
-                {dvrMetrics.eventsCount} events
-              </div>
-            </div>
-          </div>
-
-          {/* Card 6: Recording Uptime */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <Disc className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Recording Uptime</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#00c875] leading-tight">
-                {dvrMetrics.recUptime}
-              </div>
-              <div className="text-[11px] font-semibold text-[#00c875] mt-0.5">
-                {dvrMetrics.recUptimePct}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 7: Not Recording */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-amber-500/15 flex items-center justify-center text-[#f59e0b]">
-                <Pause className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Not Recording</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-[#f59e0b] leading-tight">
-                {dvrMetrics.recOffline}
-              </div>
-              <div className="text-[11px] font-semibold text-[#f59e0b] mt-0.5">
-                {dvrMetrics.recOfflinePct}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 8: Recording Success Rate */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-[#00c875]">
-                <Disc className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Recording Success Rate</span>
-            </div>
-            <div className="mt-2.5">
-              <div
-                className={`text-sm font-bold leading-tight ${
-                  isNoDvr
-                    ? "text-slate-400 dark:text-slate-500"
-                    : parseFloat(dvrMetrics.recUptimePct || "0") >= 98.0
-                    ? "text-[#00c875]"
-                    : "text-[#e2445c]"
-                }`}
-              >
-                {dvrMetrics.recUptimePct}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {isNoDvr ? "Target SLA: N/A" : "Target SLA: 98.0%"}
-              </div>
-            </div>
-          </div>
-
-          {/* Card 9: Storage HDD */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-slate-200/80 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300">
-                <HardDrive className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Storage HDD</span>
-            </div>
-            <div className="mt-2.5">
-              <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                {isNoDvr ? "N/A" : d.storage_capacity}
-                {!isNoDvr && (d as any).is_last_known && (
-                  <span className="ml-1 text-[10px] font-normal text-slate-400 font-sans">
-                    (Last)
-                  </span>
-                )}
-              </div>
-              {!isNoDvr && (
-                <div className="flex items-center gap-2 mt-1.5">
-                  <div className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                      style={{ width: `${d.storage_used_pct}%` }}
-                      className="h-full bg-[#00c875] rounded-full"
-                    />
+        {/* Right: 2+4 Executive Bento Grid */}
+        <div className="lg:col-span-8 flex flex-col gap-3">
+          {/* Row 1: 2 Hero Bento Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Hero 1: CPU – DVR */}
+            <div
+              onClick={() => setActiveTab("cpu_dvr")}
+              className={`rounded-xl border p-4 transition-all cursor-pointer ${
+                activeTab === "cpu_dvr"
+                  ? "border-blue-500/50 bg-blue-50/40 dark:bg-blue-950/20 shadow-xs"
+                  : "border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] hover:border-slate-300 dark:hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="size-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                    <Cpu className="size-4" />
                   </div>
-                  <span className="text-[10px] font-mono text-slate-700 dark:text-slate-300 font-bold shrink-0">
-                    {d.storage_used_pct}%
-                  </span>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      CPU &ndash; DVR
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Device to NVR Link
+                    </div>
+                  </div>
                 </div>
+                <div className="text-right">
+                  <div className={`text-2xl font-extrabold tracking-tight tabular-nums leading-none ${getSlaTextColor(cpuPctNum)}`}>
+                    {d.cpu_dvr_uptime_pct || "-"}
+                  </div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mt-1">
+                    SLA
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 mt-3.5">
+                <div className="rounded-lg bg-white dark:bg-[#070e1d] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Uptime
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-[#00c875] mt-0.5">
+                    {d.cpu_dvr_uptime || "-"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-white dark:bg-[#070e1d] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Downtime
+                  </div>
+                  <div
+                    className={`text-sm font-bold tabular-nums mt-0.5 ${
+                      d.cpu_dvr_offline !== "0m" && d.cpu_dvr_offline !== "0h"
+                        ? "text-[#e2445c]"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {d.cpu_dvr_offline || "0m"}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Hero 2: CCTV Recording */}
+            <div
+              onClick={() => setActiveTab("recording")}
+              className={`rounded-xl border p-4 transition-all cursor-pointer ${
+                activeTab === "recording"
+                  ? "border-amber-500/50 bg-amber-50/40 dark:bg-amber-950/20 shadow-xs"
+                  : "border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] hover:border-slate-300 dark:hover:border-slate-700"
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="size-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                    <Disc className="size-4" />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      CCTV Recording
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Video Write &amp; Channels
+                    </div>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className={`text-2xl font-extrabold tracking-tight tabular-nums leading-none ${getSlaTextColor(recPctNum)}`}>
+                    {d.rec_uptime_pct || "-"}
+                  </div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mt-1">
+                    SLA
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 mt-3.5">
+                <div className="rounded-lg bg-white dark:bg-[#070e1d] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Record
+                  </div>
+                  <div className="text-sm font-bold tabular-nums text-[#00c875] mt-0.5">
+                    {d.rec_uptime || "-"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-white dark:bg-[#070e1d] border border-slate-200/70 dark:border-slate-800 px-3 py-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Not Record
+                  </div>
+                  <div
+                    className={`text-sm font-bold tabular-nums mt-0.5 ${
+                      d.rec_tidak_merekam !== "0m" && d.rec_tidak_merekam !== "0h"
+                        ? "text-[#e2445c]"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {d.rec_tidak_merekam || "0m"}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 2: 4 Compact Telemetry Tiles */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-3.5 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <span>Period</span>
+                <Calendar className="size-3.5 text-slate-400" />
+              </div>
+              <div className="mt-2">
+                <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug">
+                  {effectivePeriodStr}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-0.5">
+                  {d.period_hours || `${activeDailyBreakdown.length} days`}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-3.5 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <span>Cameras</span>
+                <Video className="size-3.5 text-cyan-500" />
+              </div>
+              <div className="mt-2">
+                <div className="text-base font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-tight">
+                  {camOn} / {camTot}
+                </div>
+                <div className={`text-[11px] mt-1 font-medium ${camLoss > 0 ? "text-[#e2445c]" : "text-[#00c875]"}`}>
+                  {camLoss > 0 ? `${camLoss} Channel Loss` : "All Online"}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-3.5 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <span>Storage HDD</span>
+                <HardDrive className="size-3.5 text-teal-500" />
+              </div>
+              <div className="mt-2">
+                <div className="text-base font-extrabold tracking-tight tabular-nums text-slate-900 dark:text-white leading-tight">
+                  {d.storage_capacity || "-"}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1">
+                  {d.storage_used_pct !== null && d.storage_used_pct !== undefined
+                    ? `${d.storage_used_pct}% used (Loop 24/7)`
+                    : "No HDD telemetry"}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-3.5 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <span>Total Incidents</span>
+                <AlertTriangle className={`size-3.5 ${totalTabIncidents > 0 ? "text-amber-500" : "text-[#00c875]"}`} />
+              </div>
+              <div className="mt-2">
+                <div className={`text-base font-extrabold tracking-tight tabular-nums leading-tight ${totalTabIncidents > 0 ? "text-amber-500" : "text-[#00c875]"}`}>
+                  {totalTabIncidents}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1">
+                  {activeTab === "cpu_dvr" ? "CPU – DVR" : "Recording & Cameras"}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. Unified Tabbed Card */}
+      <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/40 dark:bg-[#091122] p-3.5 sm:p-4 space-y-4">
+        {/* Clean 2-Tab Pill Bar */}
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-900/80">
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("cpu_dvr");
+              setSelectedDay(null);
+            }}
+            className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              activeTab === "cpu_dvr"
+                ? "bg-[#0073ea] text-white shadow-xs"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <Cpu className="size-3.5" />
+            <span>CPU &ndash; DVR</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeTab === "cpu_dvr"
+                  ? "bg-white/20 text-white"
+                  : "bg-slate-300/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              {cpuDvrEvents.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab("recording");
+              setSelectedDay(null);
+            }}
+            className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              activeTab === "recording"
+                ? "bg-[#0073ea] text-white shadow-xs"
+                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <Disc className="size-3.5" />
+            <span>Recording &amp; Cameras</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeTab === "recording"
+                  ? "bg-white/20 text-white"
+                  : "bg-slate-300/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              {recEvents.length}
+            </span>
+          </button>
+        </div>
+
+        {/* Full-Width Daily Uptime & Downtime Bar Chart */}
+        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                Daily Uptime &amp; Downtime:{" "}
+                {activeTab === "cpu_dvr" ? "CPU – DVR" : "CCTV Recording"}
+              </span>
+              <span className="text-[11px] text-slate-400">
+                ({data.period || dateRange})
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-[#00c875]" />
+                Uptime
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-[#e2445c]" />
+                Downtime
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-[#0073ea]" />
+                Today
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="grid gap-1.5"
+            style={{
+              gridTemplateColumns: `repeat(${periodInfo.daysInMonth}, minmax(0, 1fr))`,
+            }}
+          >
+            {Array.from({ length: periodInfo.daysInMonth }, (_, i) => {
+              const dayNum = i + 1;
+              const row = breakdownByDay.get(dayNum);
+              const isToday = dayNum === periodInfo.todayDay;
+              const isSelected = selectedDay === dayNum;
+              const hasData = Boolean(row && Number(row.observation_min || 0) > 0);
+
+              const upM = hasData
+                ? Number(
+                    activeTab === "cpu_dvr"
+                      ? (row!.cpu_dvr_uptime_min ?? row!.uptime_min ?? 0)
+                      : (row!.rec_uptime_min ?? row!.uptime_min ?? 0),
+                  )
+                : 0;
+              const dnM = hasData
+                ? Number(
+                    activeTab === "cpu_dvr"
+                      ? (row!.cpu_dvr_downtime_min ?? row!.downtime_min ?? 0)
+                      : (row!.rec_downtime_min ?? row!.downtime_min ?? 0),
+                  )
+                : 0;
+              const totM = Math.max(upM + dnM, 1);
+              const dnPct = hasData && dnM > 0 ? Math.max(8, Math.min(100, (dnM / totM) * 100)) : 0;
+
+              return (
+                <div
+                  key={dayNum}
+                  className="relative flex flex-col items-center gap-1"
+                  onMouseEnter={() => setHoveredDay(dayNum)}
+                  onMouseLeave={() => setHoveredDay(null)}
+                >
+                  <span
+                    className={`text-[10px] font-mono leading-none px-1 py-0.5 rounded ${
+                      isToday
+                        ? "bg-blue-500/15 text-[#0073ea] dark:text-blue-400 font-bold"
+                        : hasData
+                          ? "text-slate-600 dark:text-slate-300 font-semibold"
+                          : "text-slate-400/70"
+                    }`}
+                  >
+                    {String(dayNum).padStart(2, "0")}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={!hasData}
+                    onClick={() =>
+                      setSelectedDay((prev) => (prev === dayNum ? null : dayNum))
+                    }
+                    className={`w-full h-14 rounded-md overflow-hidden flex flex-col transition-all ${
+                      hasData ? "cursor-pointer hover:brightness-105" : "cursor-default"
+                    } ${
+                      isSelected
+                        ? "ring-2 ring-blue-500 ring-offset-1 dark:ring-offset-[#0b1325]"
+                        : isToday
+                          ? "ring-1 ring-blue-500"
+                          : ""
+                    }`}
+                  >
+                    {!hasData ? (
+                      <div className="w-full h-full bg-slate-100 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 rounded-md" />
+                    ) : (
+                      <>
+                        {dnPct > 0 && (
+                          <div
+                            className="w-full bg-[#e2445c]"
+                            style={{ height: `${dnPct}%` }}
+                          />
+                        )}
+                        <div
+                          className="w-full bg-[#00c875] flex-1"
+                        />
+                      </>
+                    )}
+                  </button>
+
+                  {hoveredDay === dayNum && hasData && row && (
+                    <div className="pointer-events-none absolute -top-16 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap rounded-lg bg-slate-900 text-white px-2.5 py-1.5 text-[10px] shadow-lg border border-slate-700">
+                      <div className="font-bold">{row.date}</div>
+                      <div className="text-emerald-400">Up: {formatMinsToHm(upM)}</div>
+                      <div className="text-rose-400">Down: {formatMinsToHm(dnM)}</div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-400">
+            <span>
+              Click a date (01 &ndash; {periodInfo.daysInMonth}) to filter incidents.
+            </span>
+            {selectedDay !== null && (
+              <button
+                type="button"
+                onClick={() => setSelectedDay(null)}
+                className="text-blue-500 hover:underline font-semibold cursor-pointer"
+              >
+                Clear date filter
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Daily Recording Status Record (Expandable Date -> Camera Channels, shown on Recording & Cameras tab) */}
+        {activeTab === "recording" && dailyRecordingGroups.length > 0 && (
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 min-h-[38px] border-b border-slate-100 dark:border-slate-800/80">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-white">
+                  Daily Recording Status Record
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  ({dailyRecordingGroups.length} {dailyRecordingGroups.length === 1 ? "day" : "days"} &middot; {camTot} {camTot === 1 ? "channel" : "channels"})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={toggleExpandAllRecDays}
+                className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+              >
+                {allRecExpanded ? "Collapse All" : "Expand All"}
+              </button>
+            </div>
+
+            <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0e172a] text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2 px-3.5 text-left font-semibold">Date / Camera Channel</th>
+                    <th className="py-2 px-3 text-center font-semibold">Status</th>
+                    <th className="py-2 px-3 text-center font-semibold">Record</th>
+                    <th className="py-2 px-3 text-center font-semibold">Not Record</th>
+                    <th className="py-2 px-3.5 text-center font-semibold">SLA</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {dailyRecordingGroups.map((grp, gIdx) => {
+                    const isLatest = gIdx === dailyRecordingGroups.length - 1;
+                    const isOpen =
+                      expandedRecDays[grp.day] !== undefined
+                        ? expandedRecDays[grp.day]
+                        : selectedDay !== null || isLatest;
+
+                    return (
+                      <React.Fragment key={grp.date}>
+                        <tr
+                          onClick={() => toggleRecDay(grp.day)}
+                          className="cursor-pointer bg-slate-50/70 dark:bg-slate-900/40 hover:bg-slate-100/80 dark:hover:bg-slate-800/50 transition-colors"
+                        >
+                          <td className="py-2 px-3.5 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {isOpen ? (
+                                <ChevronDown className="size-3.5 text-slate-400 shrink-0" />
+                              ) : (
+                                <ChevronRight className="size-3.5 text-slate-400 shrink-0" />
+                              )}
+                              <span>{grp.date}</span>
+                              <span className="text-[11px] font-normal text-slate-400">
+                                {grp.dayName}
+                              </span>
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-center whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                grp.dayBadgeTone === "green"
+                                  ? "bg-[#00c875]/15 text-[#00c875]"
+                                  : grp.dayBadgeTone === "amber"
+                                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                    : "bg-[#e2445c]/15 text-[#e2445c]"
+                              }`}
+                            >
+                              {grp.dayBadgeText}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-center tabular-nums font-semibold text-[#00c875] whitespace-nowrap">
+                            {formatMinsToHm(grp.recUp)}
+                          </td>
+                          <td
+                            className={`py-2 px-3 text-center tabular-nums font-semibold whitespace-nowrap ${
+                              grp.recDown > 0 ? "text-[#e2445c]" : "text-slate-400"
+                            }`}
+                          >
+                            {formatMinsToHm(grp.recDown)}
+                          </td>
+                          <td className="py-2 px-3.5 text-center tabular-nums font-semibold whitespace-nowrap">
+                            <span className={getSlaTextColor(grp.recRate)}>
+                              {grp.recRate.toFixed(1)}%
+                            </span>
+                          </td>
+                        </tr>
+
+                        {isOpen &&
+                          grp.cams.map((cam) => (
+                            <tr
+                              key={`${grp.date}-${cam.id}`}
+                              className="bg-white dark:bg-[#0b1325] hover:bg-slate-50/50 dark:hover:bg-slate-800/20"
+                            >
+                              <td className="py-1.5 pl-9 pr-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1.5">
+                                  {cam.channel}
+                                </span>
+                                <span className="font-medium">{cam.name}</span>
+                                {cam.resolution !== "-" && (
+                                  <span className="ml-1.5 text-[10px] text-slate-400">
+                                    ({cam.resolution})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-1.5 px-3 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    cam.status === "RECORD"
+                                      ? "bg-[#00c875]/15 text-[#00c875]"
+                                      : cam.status === "PARTIAL"
+                                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                        : "bg-[#e2445c]/15 text-[#e2445c]"
+                                  }`}
+                                >
+                                  {cam.status === "STOPPED" ? "STOPPED (LIVE)" : cam.status}
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-3 text-center tabular-nums text-[#00c875] whitespace-nowrap">
+                                {formatMinsToHm(cam.upM)}
+                              </td>
+                              <td
+                                className={`py-1.5 px-3 text-center tabular-nums whitespace-nowrap ${
+                                  cam.dnM > 0 ? "text-[#e2445c]" : "text-slate-400"
+                                }`}
+                              >
+                                {formatMinsToHm(cam.dnM)}
+                              </td>
+                              <td className="py-1.5 px-3.5 text-center tabular-nums whitespace-nowrap">
+                                <span className={getSlaTextColor(cam.sr)}>
+                                  {cam.sr.toFixed(1)}%
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Side-by-Side Daily Breakdown + Incident History */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Daily Breakdown */}
+          <div className="lg:col-span-6 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-4 py-2.5 min-h-[36px] border-b border-slate-100 dark:border-slate-800/80">
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                Daily Breakdown: {activeTab === "cpu_dvr" ? "CPU – DVR" : "CCTV Recording"}
+              </span>
+              <span className="text-[11px] text-slate-400 font-medium">
+                Target SLA: 98.0%
+              </span>
+            </div>
+
+            <div className="overflow-y-auto max-h-[420px] flex-1">
+              <table className="w-full text-xs">
+                <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0e172a] text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2 px-3 text-left font-semibold">Date</th>
+                    <th className="py-2 px-2.5 text-center font-semibold">
+                      {activeTab === "cpu_dvr" ? "Uptime" : "Record"}
+                    </th>
+                    <th className="py-2 px-2.5 text-center font-semibold">
+                      {activeTab === "cpu_dvr" ? "Downtime" : "Not Record"}
+                    </th>
+                    <th className="py-2 px-2.5 text-center font-semibold">SLA</th>
+                    <th className="py-2 px-3 text-center font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                  {activeDailyBreakdown.map((row) => {
+                    const upM = Number(
+                      activeTab === "cpu_dvr"
+                        ? (row.cpu_dvr_uptime_min ?? row.uptime_min ?? 0)
+                        : (row.rec_uptime_min ?? row.uptime_min ?? 0),
+                    );
+                    const dnM = Number(
+                      activeTab === "cpu_dvr"
+                        ? (row.cpu_dvr_downtime_min ?? row.downtime_min ?? 0)
+                        : (row.rec_downtime_min ?? row.downtime_min ?? 0),
+                    );
+                    const sr = Number(
+                      activeTab === "cpu_dvr"
+                        ? (row.cpu_dvr_success_rate ?? row.success_rate ?? 100)
+                        : (row.rec_success_rate ?? row.success_rate ?? 100),
+                    );
+                    const isOk = sr >= 98.0;
+                    const isSel = selectedDay === row.day;
+
+                    return (
+                      <tr
+                        key={row.date}
+                        onClick={() =>
+                          setSelectedDay((prev) => (prev === row.day ? null : row.day))
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isSel
+                            ? "bg-blue-50/70 dark:bg-blue-950/30"
+                            : "hover:bg-slate-50/80 dark:hover:bg-slate-800/30"
+                        }`}
+                      >
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          <span className="font-semibold text-slate-800 dark:text-slate-100">
+                            {row.date}
+                          </span>{" "}
+                          <span className="text-slate-400 text-[11px]">
+                            {row.day_name}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2.5 text-center tabular-nums font-semibold text-[#00c875] whitespace-nowrap">
+                          {formatMinsToHm(upM)}
+                        </td>
+                        <td
+                          className={`py-2 px-2.5 text-center tabular-nums font-semibold whitespace-nowrap ${
+                            dnM > 0 ? "text-[#e2445c]" : "text-slate-400"
+                          }`}
+                        >
+                          {formatMinsToHm(dnM)}
+                        </td>
+                        <td className="py-2 px-2.5">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <div className="w-10 h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden shrink-0">
+                              <div
+                                className={`h-full ${getSlaBarColor(sr)}`}
+                                style={{ width: `${Math.min(100, sr)}%` }}
+                              />
+                            </div>
+                            <span className={`tabular-nums font-semibold ${getSlaTextColor(sr)}`}>
+                              {sr.toFixed(1)}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-center">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              isOk
+                                ? "bg-[#00c875]/15 text-[#00c875]"
+                                : "bg-[#e2445c]/15 text-[#e2445c]"
+                            }`}
+                          >
+                            {isOk ? "Achieved" : "Not Achieved"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                {activeDailyBreakdown.length > 0 && (
+                  <tfoot className="sticky bottom-0 z-10 bg-slate-100 dark:bg-[#0e172a] border-t border-slate-200 dark:border-slate-700 font-semibold">
+                    <tr>
+                      <td className="py-2.5 px-3 text-slate-900 dark:text-white">
+                        Total ({activeDailyBreakdown.length} days)
+                      </td>
+                      <td className="py-2.5 px-2.5 text-center tabular-nums text-[#00c875]">
+                        {activeTab === "cpu_dvr" ? d.cpu_dvr_uptime : d.rec_uptime}
+                      </td>
+                      <td
+                        className={`py-2.5 px-2.5 text-center tabular-nums ${
+                          (activeTab === "cpu_dvr" ? d.cpu_dvr_offline : d.rec_tidak_merekam) !== "0m"
+                            ? "text-[#e2445c]"
+                            : "text-slate-400"
+                        }`}
+                      >
+                        {activeTab === "cpu_dvr" ? d.cpu_dvr_offline : d.rec_tidak_merekam}
+                      </td>
+                      <td
+                        className={`py-2.5 px-2.5 text-center tabular-nums ${getSlaTextColor(
+                          activeTab === "cpu_dvr" ? cpuPctNum : recPctNum,
+                        )}`}
+                      >
+                        {activeTab === "cpu_dvr" ? d.cpu_dvr_uptime_pct : d.rec_uptime_pct}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                            (activeTab === "cpu_dvr" ? cpuPctNum : recPctNum) >= 98.0
+                              ? "bg-[#00c875]/15 text-[#00c875]"
+                              : "bg-[#e2445c]/15 text-[#e2445c]"
+                          }`}
+                        >
+                          {(activeTab === "cpu_dvr" ? cpuPctNum : recPctNum) >= 98.0
+                            ? "Achieved"
+                            : "Not Achieved"}
+                        </span>
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+
+          {/* Incident History */}
+          <div className="lg:col-span-6 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between px-4 py-2.5 min-h-[36px] border-b border-slate-100 dark:border-slate-800/80">
+              <span className="text-xs font-bold text-slate-900 dark:text-white">
+                Incident History:{" "}
+                {activeTab === "cpu_dvr" ? "CPU – DVR" : "Recording & Cameras"} (
+                {visibleEvents.length})
+              </span>
+              {selectedDay !== null && (
+                <span className="text-[11px] font-semibold text-blue-500">
+                  Day {String(selectedDay).padStart(2, "0")}
+                </span>
               )}
             </div>
-          </div>
 
-          {/* Card 10: Camera */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-3 flex flex-col justify-between shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="size-6 rounded-md bg-cyan-500/15 flex items-center justify-center text-[#00d2ff]">
-                <Video className="size-3.5" />
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate">Camera</span>
-            </div>
-            <div className="mt-2">
-              <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
-                {isNoDvr ? "No Camera" : `${d.kamera_total} Channels`}
-              </div>
-              {isNoDvr ? (
-                <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                  Not Installed
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400 mt-1 flex-wrap">
-                  <span className="flex items-center gap-1 font-medium">
-                    <span className="size-1.5 rounded-full bg-[#00c875]" />
-                    {d.kamera_online} Online
-                  </span>
-                  <span>•</span>
-                  <span className="flex items-center gap-1 font-medium">
-                    <span className="size-1.5 rounded-full bg-[#f59e0b]" />
-                    {d.kamera_no_video} No Video
-                  </span>
-                  {d.kamera_offline > 0 && (
+            <div className="overflow-y-auto max-h-[420px] flex-1">
+              {visibleEvents.length === 0 ? (
+                <div className="h-full min-h-[180px] flex flex-col items-center justify-center p-6 text-center">
+                  {activeTab === "recording" && d.rec_tidak_merekam !== "0m" && d.rec_tidak_merekam !== "0h" && selectedDay === null ? (
                     <>
-                      <span>•</span>
-                      <span className="flex items-center gap-1 font-medium">
-                        <span className="size-1.5 rounded-full bg-[#e2445c]" />
-                        {d.kamera_offline} Offline
-                      </span>
+                      <AlertTriangle className="size-8 text-amber-500 mb-2 opacity-80" />
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        Caused by CPU &ndash; DVR Link Loss
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 max-w-xs">
+                        No standalone recording alerts. Recording downtime ({d.rec_tidak_merekam}) occurred while the NVR link was disconnected.
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="size-8 text-[#00c875] mb-2 opacity-80" />
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        All Clear
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        No {activeTab === "cpu_dvr" ? "CPU – DVR" : "recording or camera"} incidents recorded.
+                      </div>
                     </>
                   )}
                 </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 2.5 DUAL METRIC SELECTOR: CPU-DVR vs CCTV / RECORDING */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-3.5">
-        {/* Tab 1: CPU - DVR */}
-        <button
-          type="button"
-          onClick={() => setDailyViewMetric("cpu_dvr")}
-          className={`p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer relative overflow-hidden ${
-            dailyViewMetric === "cpu_dvr"
-              ? "bg-blue-600 dark:bg-blue-600 text-white border-blue-500 shadow-lg shadow-blue-600/30 ring-2 ring-blue-300 dark:ring-blue-400"
-              : "bg-slate-100/90 dark:bg-[#0d1829] border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-blue-400/70 opacity-80 hover:opacity-100 shadow-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div
-                className={`size-10 rounded-lg flex items-center justify-center shrink-0 ${
-                  dailyViewMetric === "cpu_dvr"
-                    ? "bg-white/20 text-white shadow-xs"
-                    : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                <Cpu className="size-5" />
-              </div>
-              <div>
-                <h4
-                  className={`font-extrabold text-sm flex items-center gap-2 ${
-                    dailyViewMetric === "cpu_dvr"
-                      ? "text-white"
-                      : "text-slate-900 dark:text-white"
-                  }`}
-                >
-                  <span>1. CPU – DVR Communication</span>
-                  {dailyViewMetric === "cpu_dvr" ? (
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-blue-700 uppercase tracking-wide shadow-xs">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                      Click to View
-                    </span>
-                  )}
-                </h4>
-                <p
-                  className={`text-[11px] mt-0.5 font-medium ${
-                    dailyViewMetric === "cpu_dvr"
-                      ? "text-blue-100"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                >
-                  Internal Hardware Bus & IP Protocol Communication
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <div
-                className={`text-base font-black font-mono leading-none ${
-                  dailyViewMetric === "cpu_dvr"
-                    ? "text-white"
-                    : "text-emerald-600 dark:text-[#00c875]"
-                }`}
-              >
-                {dvrMetrics.cpuDvrUptimePct}
-              </div>
-              <span
-                className={`text-[9px] uppercase tracking-wider font-bold block mt-1 ${
-                  dailyViewMetric === "cpu_dvr"
-                    ? "text-blue-100"
-                    : "text-slate-400"
-                }`}
-              >
-                Success Rate
-              </span>
-            </div>
-          </div>
-          <div
-            className={`flex items-center justify-between text-[11px] pt-3 mt-3 border-t font-mono ${
-              dailyViewMetric === "cpu_dvr"
-                ? "border-blue-400/40 text-blue-50"
-                : "border-slate-200 dark:border-slate-800 text-slate-500"
-            }`}
-          >
-            <span>Uptime: <strong className="font-bold">{dvrMetrics.cpuDvrUptime}</strong></span>
-            <span>Downtime: <strong className="font-bold">{dvrMetrics.cpuDvrOffline}</strong></span>
-          </div>
-        </button>
-
-        {/* Tab 2: CCTV / Recording Status */}
-        <button
-          type="button"
-          onClick={() => setDailyViewMetric("recording")}
-          className={`p-4 rounded-xl border text-left transition-all duration-200 cursor-pointer relative overflow-hidden ${
-            dailyViewMetric === "recording"
-              ? "bg-teal-600 dark:bg-teal-600 text-white border-teal-500 shadow-lg shadow-teal-600/30 ring-2 ring-teal-300 dark:ring-teal-400"
-              : "bg-slate-100/90 dark:bg-[#0d1829] border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-teal-400/70 opacity-80 hover:opacity-100 shadow-xs"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div
-                className={`size-10 rounded-lg flex items-center justify-center shrink-0 ${
-                  dailyViewMetric === "recording"
-                    ? "bg-white/20 text-white shadow-xs"
-                    : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-                }`}
-              >
-                <Disc className="size-5" />
-              </div>
-              <div>
-                <h4
-                  className={`font-extrabold text-sm flex items-center gap-2 ${
-                    dailyViewMetric === "recording"
-                      ? "text-white"
-                      : "text-slate-900 dark:text-white"
-                  }`}
-                >
-                  <span>2. CCTV / NVR Recording Status</span>
-                  {dailyViewMetric === "recording" ? (
-                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white text-teal-800 uppercase tracking-wide shadow-xs">
-                      Active
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-                      Click to View
-                    </span>
-                  )}
-                </h4>
-                <p
-                  className={`text-[11px] mt-0.5 font-medium ${
-                    dailyViewMetric === "recording"
-                      ? "text-teal-100"
-                      : "text-slate-500 dark:text-slate-400"
-                  }`}
-                >
-                  Video Stream, Camera Channels & Storage Recording
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <div
-                className={`text-base font-black font-mono leading-none ${
-                  dailyViewMetric === "recording"
-                    ? "text-white"
-                    : "text-teal-600 dark:text-[#00d2ff]"
-                }`}
-              >
-                {dvrMetrics.recUptimePct}
-              </div>
-              <span
-                className={`text-[9px] uppercase tracking-wider font-bold block mt-1 ${
-                  dailyViewMetric === "recording"
-                    ? "text-teal-100"
-                    : "text-slate-400"
-                }`}
-              >
-                Success Rate
-              </span>
-            </div>
-          </div>
-          <div
-            className={`flex items-center justify-between text-[11px] pt-3 mt-3 border-t font-mono ${
-              dailyViewMetric === "recording"
-                ? "border-teal-400/40 text-teal-50"
-                : "border-slate-200 dark:border-slate-800 text-slate-500"
-            }`}
-          >
-            <span>Uptime: <strong className="font-bold">{dvrMetrics.recUptime}</strong></span>
-            <span>Downtime: <strong className="font-bold">{dvrMetrics.recOffline}</strong></span>
-          </div>
-        </button>
-      </div>
-
-      {/* 3. Bottom Section: Left Column (Timeline + Daily Table) & Right Column (Incident History) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
-        {/* Left Column (lg:col-span-6): Daily Status Timeline + Daily Breakdown Table */}
-        <div className="lg:col-span-6 flex flex-col gap-3.5">
-          {/* Top Card: Daily Status Timeline with Vertical Percentage Bars */}
-          <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 shadow-xs">
-            {/* Header with Title & Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60">
-              <div className="flex items-center gap-2">
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                  Daily Status Timeline: {dailyViewMetric === "cpu_dvr" ? "CPU – DVR" : "CCTV / Recording"} ({periodInfo.effectivePeriodStr})
-                </h4>
-                <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                  {periodInfo.endDay - periodInfo.startDay + 1} Days
-                </span>
-              </div>
-              <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-300">
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-[#00c875]" />
-                  Online
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-[#e2445c]" />
-                  Incident / Offline
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-blue-500" />
-                  Today
-                </span>
-              </div>
-            </div>
-
-            {/* Daily Bar Chart Card with Date Labels on TOP and Bars on BOTTOM */}
-            <div className="mt-3.5 p-3.5 rounded-xl bg-white dark:bg-[#070e1d] border border-slate-200/90 dark:border-slate-800/80 shadow-xs">
-              <div
-                className="grid gap-1 sm:gap-1.5 items-end pt-1"
-                style={{
-                  gridTemplateColumns: `repeat(${dailyStatusList.length}, minmax(0, 1fr))`,
-                }}
-              >
-                {dailyStatusList.map((item) => {
-                  const isSelected = selectedBarDay === item.day;
-                  return (
-                    <div
-                      key={item.day}
-                      onClick={() => {
-                        if (item.isFuture) return;
-                        handleSelectDay(item.day);
-                      }}
-                      onMouseEnter={() => !item.isFuture && setHoveredDay(item)}
-                      onMouseLeave={() => setHoveredDay(null)}
-                      className={`flex flex-col items-center gap-2 ${
-                        item.isFuture ? "cursor-default" : "cursor-pointer group"
-                      }`}
-                      title={
-                        item.isFuture
-                          ? `${item.fullDate}`
-                          : `${item.fullDate}: ${
-                              item.status === "offline" ? "Incident / Offline" : "Online Normal"
-                            }`
-                      }
-                    >
-                      {/* Date Labels on Top */}
-                      <span
-                        className={`text-[9px] sm:text-[10px] font-mono block leading-none transition-all select-none ${
-                          item.isToday
-                            ? "font-extrabold text-blue-600 dark:text-blue-400 bg-blue-500/20 px-1 py-0.5 rounded ring-1 ring-blue-500/50 scale-110 shadow-xs"
-                            : isSelected
-                              ? "font-bold text-amber-500 dark:text-amber-400 bg-amber-500/20 px-1 py-0.5 rounded ring-1 ring-amber-500/50 scale-110"
-                              : item.isFuture
-                                ? "text-slate-400 dark:text-slate-600 opacity-60"
-                                : "text-slate-500 dark:text-slate-400 group-hover:text-slate-800 dark:group-hover:text-slate-200"
-                        }`}
-                      >
-                        {item.dayNumStr}
-                      </span>
-
-                      {/* Bars Underneath */}
-                      <div className="w-full h-20 sm:h-24 bg-slate-100 dark:bg-slate-900/60 rounded-md p-0.5 flex flex-col justify-end border border-slate-200/60 dark:border-slate-800/60">
-                        {!item.isFuture && item.isInRange ? (
-                          <div
-                            className={`w-full h-full rounded-xs overflow-hidden flex flex-col justify-end transition-all duration-200 ${
-                              item.isToday ? "ring-2 ring-blue-500 shadow-md shadow-blue-500/35" : ""
-                            } ${
-                              isSelected
-                                ? "ring-2 ring-amber-400 shadow-md shadow-amber-400/35 scale-105"
-                                : "group-hover:scale-105"
-                            }`}
-                          >
-                            {/* Downtime (Red segment on top) */}
-                            {item.visualDownPct > 0 && (
-                              <div
-                                style={{ height: `${item.visualDownPct}%` }}
-                                className="w-full bg-[#e2445c] hover:bg-[#ff4d6d] transition-all duration-200 shrink-0 rounded-t-xs"
-                                title={`Downtime: ${item.downtimePct}% (${item.totalDurationStr})`}
-                              />
-                            )}
-                            {/* Uptime (Green segment at bottom) */}
-                            {item.visualUpPct > 0 && (
-                              <div
-                                style={{ height: `${item.visualUpPct}%` }}
-                                className="w-full flex-1 bg-[#00c875] hover:bg-[#05e287] transition-all duration-200 shrink-0"
-                                title={`Uptime: ${item.uptimePct}%`}
-                              />
-                            )}
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Hover / Selected Date Info Banner */}
-              <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/70 flex items-center justify-between text-xs min-h-7">
-                {hoveredDay ? (
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {hoveredDay.fullDate}
-                      {hoveredDay.isToday && (
-                        <span className="ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-500/20 text-blue-500">
-                          Today
-                        </span>
-                      )}
-                      :
-                    </span>
-                    <span className="text-[11px] text-slate-600 dark:text-slate-300">
-                      Status:{" "}
-                      <strong className={hoveredDay.status === "offline" ? "text-[#e2445c]" : "text-[#00c875]"}>
-                        {hoveredDay.status === "offline" ? "Incident / Offline" : "Online Normal"}
-                      </strong>
-                      {" | "}Uptime: <strong className="text-[#00c875]">{hoveredDay.uptimePct}%</strong>
-                      {hoveredDay.downtimePct > 0 && (
-                        <>
-                          {" | "}Downtime: <strong className="text-[#e2445c]">{hoveredDay.downtimePct}% ({hoveredDay.totalDurationStr})</strong>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-between w-full">
-                    <span>Hover or click a date to inspect and filter incident history.</span>
-                    {(selectedBarDay !== null || selectedEventDate !== "ALL") && (
-                      <button
-                        onClick={() => handleSelectDay(null)}
-                        className="text-blue-500 hover:underline text-[11px] font-medium cursor-pointer"
-                      >
-                        Reset Filter
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Card: Table based on active subsystem filter - Only for CPU - DVR */}
-          {dailyViewMetric === "cpu_dvr" && (
-            /* Table 1: Daily SLA Breakdown (CPU – DVR) */
-            <div className="bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60">
-                <div className="flex items-center gap-2">
-                  <div className="size-6 rounded-md bg-blue-500/15 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                    <FileSpreadsheet className="size-3.5" />
-                  </div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                    Daily SLA Breakdown (CPU – DVR)
-                  </h4>
-                  {selectedBarDay !== null ? (
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 dark:bg-blue-500/20 px-2 py-0.5 rounded-full border border-blue-500/30">
-                      <span>Date {selectedBarDay < 10 ? `0${selectedBarDay}` : selectedBarDay} {periodInfo.monthStr}</span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSelectDay(null);
-                        }}
-                        className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                        title="Show all days"
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                      {activeDailyBreakdown.length} Days
-                    </span>
-                  )}
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                  Target SLA: 98.0%
-                </div>
-              </div>
-
-              <div className="overflow-x-auto mt-2 max-h-56 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#0a1224] shadow-xs">
-                    <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/60 font-semibold">
-                      <th className="py-2 px-3">Date</th>
-                      <th className="py-2 px-3 text-right">Uptime (Mins)</th>
-                      <th className="py-2 px-3 text-right">Downtime (Mins)</th>
-                      <th className="py-2 px-3 text-right">Success Rate</th>
-                      <th className="py-2 px-3 text-center">SLA Status</th>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0e172a] text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                    <tr>
+                      <th className="py-2 px-2.5 text-center font-semibold w-9">No.</th>
+                      <th className="py-2 px-2.5 text-left font-semibold">Time</th>
+                      <th className="py-2 px-2.5 text-left font-semibold">Incident</th>
+                      <th className="py-2 px-2.5 text-center font-semibold">Duration</th>
+                      <th className="py-2 px-2.5 text-center font-semibold">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800/40 text-[11px]">
-                    {displayedBreakdown.map((row) => {
-                      const upMin = row.cpu_dvr_uptime_min ?? row.uptime_min;
-                      const downMin = row.cpu_dvr_downtime_min ?? row.downtime_min;
-                      const sr = row.cpu_dvr_success_rate ?? row.success_rate;
-                      const status = row.cpu_dvr_status_sla ?? row.sla_status;
-                      const isSuccess = status === "Tercapai" || status === "Achieved";
-                      const isSelected = selectedBarDay === row.day;
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                    {visibleEvents.map((ev, idx) => {
+                      const std = standardizeDvrIncident(ev);
+                      const { dateStr, timeStr } = formatIncidentTime(ev.start_time, ev.end_time);
+                      const isActive =
+                        String(ev.status || "").toLowerCase() === "active" ||
+                        String(ev.end_time || "").toLowerCase().includes("now") ||
+                        String(ev.end_time || "").toLowerCase().includes("ongoing");
 
                       return (
                         <tr
-                          key={row.day}
-                          onClick={() => handleSelectDay(row.day)}
-                          className={`transition-colors cursor-pointer ${
-                            isSelected
-                              ? "bg-blue-500/10 dark:bg-blue-500/20 font-medium"
-                              : "hover:bg-slate-100/80 dark:hover:bg-slate-800/30"
-                          }`}
-                          title="Click to select this date"
+                          key={`${ev.start_time}-${idx}`}
+                          onClick={() => setSelectedEvent(ev)}
+                          className="cursor-pointer hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors group"
                         >
-                          <td className="py-2 px-3 text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap">
-                            {row.date} ({row.day_name})
+                          <td className="py-2.5 px-2.5 text-center text-slate-400 font-mono">
+                            {idx + 1}
                           </td>
-                          <td className="py-2 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                            {upMin.toLocaleString("id-ID")}
+                          <td className="py-2.5 px-2.5 whitespace-nowrap">
+                            <div className="font-semibold text-slate-800 dark:text-slate-100">
+                              {dateStr}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400">
+                              {timeStr}
+                            </div>
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-semibold">
-                            {downMin > 0 ? (
-                              <span className="text-rose-600 dark:text-rose-400">{downMin.toLocaleString("id-ID")}</span>
-                            ) : (
-                              <span className="text-slate-400">0</span>
-                            )}
+                          <td className="py-2.5 px-2.5">
+                            <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1">
+                              <span>{std.title}</span>
+                              <ChevronRight className="size-3 text-slate-400 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+                            </div>
+                            <div className="text-[11px] text-slate-400 line-clamp-1">
+                              {std.subtitle}
+                            </div>
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
-                            {sr.toFixed(1)}%
+                          <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 font-mono font-bold text-[11px]">
+                              {formatDurationEn(ev.duration)}
+                            </span>
                           </td>
-                          <td className="py-2 px-3 text-center whitespace-nowrap">
-                            {isSuccess ? (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
-                                Achieved
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                                Not Achieved
-                              </span>
-                            )}
+                          <td className="py-2.5 px-2.5 text-center whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                isActive
+                                  ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                  : "bg-[#00c875]/15 text-[#00c875]"
+                              }`}
+                            >
+                              {isActive ? "Active" : "Resolved"}
+                            </span>
                           </td>
                         </tr>
                       );
                     })}
                   </tbody>
-                  {displayedSummary && (
-                    <tfoot className="sticky bottom-0 z-10 bg-slate-200/90 dark:bg-[#070e1d] font-bold text-[11px] border-t-2 border-slate-300 dark:border-slate-700 shadow-md">
-                      <tr>
-                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                          <span className="text-blue-600 dark:text-blue-400 mr-1.5">Total:</span>
-                          {displayedSummary.count} Days ({displayedSummary.totalObs.toLocaleString("en-US")}m)
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400">
-                          {displayedSummary.totalUptime.toLocaleString("id-ID")}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono text-rose-600 dark:text-rose-400">
-                          {displayedSummary.totalDowntime.toLocaleString("id-ID")}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-900 dark:text-white">
-                          {displayedSummary.avgSuccessRate.toFixed(1)}%
-                        </td>
-                        <td className="py-2 px-3 text-center">
-                          {displayedSummary.isSuccess ? (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
-                              Achieved
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                              Not Achieved
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  )}
                 </table>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Right Column (lg:col-span-6): Incident History Table with Date Selector */}
-        <div className="lg:col-span-6 bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 flex flex-col justify-between shadow-xs h-full">
-          <div className="flex flex-col h-full">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60 shrink-0">
-              <div className="flex items-center gap-2">
-                <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                  Incident History: {dailyViewMetric === "cpu_dvr" ? "CPU – DVR" : "CCTV / Recording"}
-                </h4>
-                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 dark:bg-amber-500/20 px-2 py-0.5 rounded-full border border-amber-500/30">
-                  {sortedEvents.length} {sortedEvents.length === 1 ? "incident" : "incidents"}
-                </span>
-              </div>
-
-              {/* Date Selector Dropdown for Daily Filtering */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Filter Date:</span>
-                <select
-                  value={selectedBarDay !== null ? String(selectedBarDay) : "ALL"}
-                  onChange={(e) => handleDropdownDateChange(e.target.value)}
-                  className="text-xs font-medium bg-white dark:bg-[#070e1d] border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer shadow-xs"
-                >
-                  <option value="ALL">All Dates</option>
-                  {uniqueDateOptions.map((opt) => (
-                    <option key={opt.day} value={String(opt.day)}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                {selectedBarDay !== null && (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectDay(null)}
-                    className="text-xs text-blue-500 hover:underline font-medium cursor-pointer ml-1"
-                  >
-                    Reset Filter
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Scrollable / Full-Stretched Table */}
-            <div className={`overflow-x-auto mt-2 pr-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700 flex-1 min-h-[360px] flex flex-col justify-start ${sortedEvents.length > 5 ? "max-h-[520px] overflow-y-auto" : "h-full"}`}>
-              <table className="w-full text-left text-xs border-collapse h-full flex-1" style={{ height: "100%" }}>
-                <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-[#0a1224] shadow-xs shrink-0">
-                  <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/60 font-semibold h-8">
-                    <th className="py-2.5 px-2 text-center w-8">No.</th>
-                    <th className="py-2.5 px-3">Incident Time</th>
-                    <th className="py-2.5 px-3">Incident / Issue</th>
-                    <th className="py-2.5 px-3 text-center">Duration</th>
-                    <th className="py-2.5 px-3 text-center">Status</th>
-                  </tr>
-                </thead>
-                <tbody className={`divide-y divide-slate-200 dark:divide-slate-800/40 text-[11px] ${sortedEvents.length <= 1 ? "h-full" : ""}`} style={{ height: "100%" }}>
-                  {sortedEvents.map((event, idx) => {
-                    const isStillActive =
-                      event.status === "Active" ||
-                      event.status === "active" ||
-                      event.end_time === "-" ||
-                      event.end_time?.toLowerCase().includes("ongoing") ||
-                      event.end_time?.toLowerCase().includes("present");
-
-                    const timeInfo = formatIncidentTime(event.start_time, event.end_time);
-
-                    const isCpuDvrOutage =
-                      (event.metric === "cpu_dvr" ||
-                        (event.description &&
-                          event.description.toLowerCase().includes("cpu to nvr")) ||
-                        (event.title &&
-                          event.title.toLowerCase().includes("cpu to nvr")) ||
-                        (event.description &&
-                          event.description.toLowerCase().includes("nvr-cpu"))) &&
-                      !event.description?.toLowerCase().includes("gateway offline") &&
-                      !event.title?.toLowerCase().includes("gateway offline");
-
-                    let incidentText = cleanIncidentTitle(
-                      event.title || event.description || event.cause || "Incident"
-                    );
-
-                    if (dailyViewMetric === "recording" && isCpuDvrOutage) {
-                      incidentText =
-                        "CCTV Video Recording Halted (Gateway CPU to NVR Communication Lost - [NVR-CPU: TERPUTUS])";
-                    }
-
-                    return (
-                      <tr
-                        key={event.no || idx}
-                        style={sortedEvents.length === 1 ? { height: "100%" } : undefined}
-                        className={`hover:bg-slate-100/80 dark:hover:bg-slate-800/30 transition-colors ${sortedEvents.length === 1 ? "h-full" : ""}`}
-                      >
-                        <td className={`py-2.5 px-2 text-center text-slate-500 dark:text-slate-400 font-mono align-middle ${sortedEvents.length === 1 ? "py-4" : ""}`}>
-                          {idx + 1}
-                        </td>
-                        <td className={`py-2.5 px-3 text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap align-middle ${sortedEvents.length === 1 ? "py-4" : ""}`}>
-                          <div className="font-semibold text-slate-900 dark:text-white font-sans text-xs">
-                            {timeInfo.dateStr}
-                          </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                            {timeInfo.timeStr}
-                          </div>
-                        </td>
-                        <td className={`py-2.5 px-3 font-semibold text-slate-900 dark:text-slate-100 align-middle ${sortedEvents.length === 1 ? "py-4" : ""}`}>
-                          {incidentText}
-                        </td>
-                        <td className={`py-2.5 px-3 text-center whitespace-nowrap align-middle ${sortedEvents.length === 1 ? "py-4" : ""}`}>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md font-bold text-xs bg-amber-500/10 dark:bg-amber-500/20 text-[#f59e0b] border border-amber-500/30">
-                            {formatDurationEn(event.duration)}
-                          </span>
-                        </td>
-                        <td className={`py-2.5 px-3 text-center whitespace-nowrap align-middle ${sortedEvents.length === 1 ? "py-4" : ""}`}>
-                          {isStillActive ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-[#e2445c] border border-rose-500/30 animate-pulse">
-                              Active
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-[#00c875] border border-emerald-500/30">
-                              Resolved
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {sortedEvents.length === 0 && (
-                    <tr className="h-full" style={{ height: "100%" }}>
-                      <td colSpan={5} className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs align-middle h-full">
-                        No incident history found for {dailyViewMetric === "cpu_dvr" ? "CPU – DVR" : "CCTV / Recording"} on the selected date.
-                        {selectedBarDay !== null && (
-                          <button
-                            type="button"
-                            onClick={() => handleSelectDay(null)}
-                            className="block mx-auto mt-1.5 text-blue-500 hover:underline font-semibold cursor-pointer"
-                          >
-                            Show All Incident History
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* 5. Full Width Section: Daily Recording Status Record (Expandable Date Tree Table) - Only in Recording View */}
-      {dailyViewMetric === "recording" && (
-      <div className="w-full bg-slate-50/70 dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/80 rounded-xl p-4 shadow-xs mt-3.5 space-y-3">
-        {/* Header: Title, Timeline Selection Indicator, Expand/Collapse All Buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800/60">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="size-6 rounded-md bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-              <Video className="size-3.5" />
-            </div>
-            <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-              Daily Recording Status Record
-            </h4>
-            {selectedBarDay !== null ? (
-              <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 dark:bg-emerald-500/20 px-2 py-0.5 rounded-full border border-emerald-500/30">
-                <span>Filtered Date: {selectedBarDay < 10 ? `0${selectedBarDay}` : selectedBarDay} {periodInfo.monthStr}</span>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleSelectDay(null);
-                  }}
-                  className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
-                  title="Show all days"
-                >
-                  <X className="size-3" />
-                </button>
-              </span>
-            ) : (
-              <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                {displayedRecordingGroups.length} Days ({activeDailyBreakdown[0] ? (activeDailyBreakdown[0].day < 10 ? `0${activeDailyBreakdown[0].day}` : activeDailyBreakdown[0].day) : "01"} &ndash; {activeDailyBreakdown[activeDailyBreakdown.length - 1] ? (activeDailyBreakdown[activeDailyBreakdown.length - 1].day < 10 ? `0${activeDailyBreakdown[activeDailyBreakdown.length - 1].day}` : activeDailyBreakdown[activeDailyBreakdown.length - 1].day) : "08"} {periodInfo.monthStr})
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            {selectedBarDay !== null && (
-              <button
-                type="button"
-                onClick={() => handleSelectDay(null)}
-                className="text-blue-500 hover:underline text-[11px] font-medium cursor-pointer"
-              >
-                Show All {dailyRecordingGroups.length} Days
-              </button>
-            )}
-
-            {/* Overall Camera Status Badge */}
-            {dailyRecordingGroups.length > 0 && (() => {
-              const latestGrp = dailyRecordingGroups[dailyRecordingGroups.length - 1];
-              const isAll = latestGrp.recordingCount === latestGrp.totalCams && latestGrp.totalCams > 0;
-              const isSome = latestGrp.recordingCount > 0;
-              return (
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                  isAll
-                    ? "bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border-emerald-500/30"
-                    : isSome
-                    ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                    : "bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-500/30"
-                }`}>
-                  <span className={`size-1.5 rounded-full ${isAll ? "bg-[#00c875] animate-pulse" : isSome ? "bg-amber-500" : "bg-[#e2445c]"}`} />
-                  {latestGrp.recordingCount} / {latestGrp.totalCams} Cams Active (Latest)
-                </span>
-              );
-            })()}
-          </div>
-        </div>
-
-        {/* Tree Table: Date Rows with Expandable Camera Channel Sub-tables */}
-        <div className="overflow-x-auto max-h-[580px] overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-[#0a1224] shadow-xs">
-              <tr className="text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800/60 font-semibold">
-                <th className="py-2.5 px-3">Date / Camera Channel</th>
-                <th className="py-2.5 px-3 text-center">Recording Status</th>
-                <th className="py-2.5 px-3 text-right">Observation (Mins)</th>
-                <th className="py-2.5 px-3 text-right">Uptime (Mins)</th>
-                <th className="py-2.5 px-3 text-right">Downtime (Mins)</th>
-                <th className="py-2.5 px-3 text-right">Success Rate</th>
-                <th className="py-2.5 px-3 text-center">SLA Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800/40 text-[11px]">
-              {displayedRecordingGroups.map((group) => {
-                const isExpanded = !!expandedDays[group.day];
-                const isSelected = selectedBarDay === group.day;
-
-                return (
-                  <React.Fragment key={group.day}>
-                    {/* Master Date Row (Summary for the Day) */}
-                    <tr
-                      onClick={() => toggleExpandDay(group.day)}
-                      className={`cursor-pointer transition-colors border-b border-slate-200/80 dark:border-slate-800/60 ${
-                        isExpanded
-                          ? "bg-emerald-500/10 dark:bg-emerald-500/15 font-semibold"
-                          : isSelected
-                          ? "bg-blue-500/10 dark:bg-blue-500/20"
-                          : "hover:bg-slate-100/80 dark:hover:bg-slate-800/40"
-                      }`}
-                      title="Click to toggle camera channel details"
-                    >
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <span className="p-0.5 rounded text-slate-500 dark:text-slate-400 hover:text-emerald-500 transition-colors">
-                            <ChevronRight className={`size-3.5 transition-transform duration-200 ${isExpanded ? "rotate-90 text-emerald-600 dark:text-emerald-400" : ""}`} />
-                          </span>
-                          <span className="font-mono font-bold text-slate-800 dark:text-slate-100">
-                            {group.date}
-                          </span>
-                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">
-                            ({group.day_name})
-                          </span>
-                          {group.isToday && (
-                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-500/20 text-blue-500">
-                              Today
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                            group.isToday
-                              ? group.recordingCount === group.totalCams && group.totalCams > 0
-                                ? "bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border-emerald-500/30"
-                                : group.recordingCount > 0
-                                ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                                : "bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-500/30"
-                              : group.avgDownMin === 0 || group.avgRate >= 98.0
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border-emerald-500/30"
-                              : group.avgUpMin > 0
-                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
-                              : "bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-500/30"
-                          }`}
-                        >
-                          <span
-                            className={`size-1.5 rounded-full ${
-                              group.isToday
-                                ? group.recordingCount === group.totalCams && group.totalCams > 0
-                                  ? "bg-[#00c875] animate-pulse"
-                                  : group.recordingCount > 0
-                                  ? "bg-amber-500"
-                                  : "bg-[#e2445c]"
-                                : group.avgDownMin === 0 || group.avgRate >= 98.0
-                                ? "bg-[#00c875]"
-                                : group.avgUpMin > 0
-                                ? "bg-amber-500"
-                                : "bg-[#e2445c]"
-                            }`}
-                          />
-                          {group.isToday
-                            ? group.recordingCount === 0
-                              ? `0 / ${group.totalCams} Cams Active (Recording Stopped)`
-                              : `${group.recordingCount} / ${group.totalCams} Cams Active Recording`
-                            : group.avgDownMin === 0 || group.avgRate >= 98.0
-                            ? `All ${group.totalCams} Cams Normal Recording`
-                            : group.avgUpMin > 0
-                            ? `Recording Interrupted (${formatMins(group.avgDownMin)} Downtime)`
-                            : `All ${group.totalCams} Cams Not Recorded`}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-slate-600 dark:text-slate-300">
-                        {formatMins(group.dayObsMin)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                        {formatMins(group.avgUpMin)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-semibold">
-                        {group.avgDownMin > 0 ? (
-                          <span className="text-rose-600 dark:text-rose-400">
-                            {formatMins(group.avgDownMin)}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">0</span>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
-                        {group.avgRate.toFixed(1)}%
-                      </td>
-                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                        {group.isDaySuccess ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
-                            Achieved
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                            Not Achieved
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-
-                    {/* Direct Camera Rows: Aligned Straight with the Exact Same Table Columns */}
-                    {isExpanded &&
-                      group.cams.map((cam) => {
-                        const isRec = cam.recordingStatus === "RECORD";
-                        const isOffline =
-                          cam.recordingStatus === "OFFLINE" ||
-                          cam.recordingStatus === "NO VIDEO" ||
-                          !cam.isOnline;
-
-                        return (
-                          <tr
-                            key={`${group.day}-cam-${cam.id}`}
-                            className="bg-slate-100/50 dark:bg-[#070e1d]/50 hover:bg-slate-200/50 dark:hover:bg-slate-800/40 transition-colors"
-                          >
-                            <td className="py-2 px-3 pl-8 whitespace-nowrap">
-                              <div className="flex items-center gap-2">
-                                <span className="text-slate-400 dark:text-slate-600 font-mono text-xs">└</span>
-                                <span className="font-bold text-slate-900 dark:text-white font-mono bg-slate-200/70 dark:bg-slate-800 px-1.5 py-0.5 rounded text-[10px]">
-                                  {cam.channel}
-                                </span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[240px]" title={cam.name}>
-                                  {cam.name}
-                                </span>
-                                <span className="text-[9px] font-mono text-slate-400 dark:text-slate-500 bg-slate-200/40 dark:bg-slate-800/50 px-1 rounded">
-                                  {cam.resolution}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="py-2 px-3 text-center whitespace-nowrap">
-                              {cam.downtimeMin === 0 || cam.successRate >= 98.0 ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
-                                  <span className="size-1.5 rounded-full bg-[#00c875] animate-pulse" />
-                                  <span>RECORD (NORMAL)</span>
-                                </span>
-                              ) : cam.uptimeMin > 0 ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-[#fdab3d] border border-amber-500/30">
-                                  <span className="size-1.5 rounded-full bg-[#fdab3d]" />
-                                  <span>PARTIAL ({cam.successRate.toFixed(1)}%{group.isToday && !isRec ? " • Inactive Now" : ""})</span>
-                                </span>
-                              ) : !cam.isOnline ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                                  <span className="size-1.5 rounded-full bg-[#e2445c]" />
-                                  <span>NO VIDEO</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                                  <span className="size-1.5 rounded-full bg-[#e2445c]" />
-                                  <span>NOT RECORD (OUTAGE)</span>
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono text-slate-500 dark:text-slate-400">
-                              {formatMins(cam.observationMin)}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
-                              {formatMins(cam.uptimeMin)}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono font-semibold">
-                              {cam.downtimeMin > 0 ? (
-                                <span className="text-rose-600 dark:text-rose-400">{formatMins(cam.downtimeMin)}</span>
-                              ) : (
-                                <span className="text-slate-400">0</span>
-                              )}
-                            </td>
-                            <td className="py-2 px-3 text-right font-mono font-bold text-slate-800 dark:text-slate-200">
-                              {cam.successRate.toFixed(1)}%
-                            </td>
-                            <td className="py-2 px-3 text-center whitespace-nowrap">
-                              {cam.isSuccess ? (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
-                                  Achieved
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                                  Not Achieved
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </React.Fragment>
-                );
-              })}
-              {displayedRecordingGroups.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400 text-xs">
-                    No recording status records found for the selected period.
-                  </td>
-                </tr>
               )}
-            </tbody>
-            {overallRecordingSummary && (
-              <tfoot className="sticky bottom-0 z-10 bg-slate-200/90 dark:bg-[#070e1d] font-bold text-[11px] border-t-2 border-slate-300 dark:border-slate-700 shadow-md">
-                <tr>
-                  <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    <span className="text-emerald-600 dark:text-emerald-400 mr-1.5">Total:</span>
-                    {overallRecordingSummary.daysCount} Days ({overallRecordingSummary.totalActiveCamsSum}/{overallRecordingSummary.totalCamsSum} Camera Checks)
-                  </td>
-                  <td className="py-2.5 px-3 text-center">
-                    <span className="text-slate-500 dark:text-slate-400 font-normal">
-                      Channel-Aggregated Total
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
-                    {formatMins(overallRecordingSummary.totalObs)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400">
-                    {formatMins(overallRecordingSummary.totalUptime)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono text-rose-600 dark:text-rose-400">
-                    {overallRecordingSummary.totalDowntime > 0 ? (
-                      formatMins(overallRecordingSummary.totalDowntime)
-                    ) : (
-                      "0"
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                    {overallRecordingSummary.avgRate.toFixed(1)}%
-                  </td>
-                  <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                    {overallRecordingSummary.isSuccess ? (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-[#00c875] border border-emerald-500/30">
-                        Achieved
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border border-rose-500/30">
-                        Not Achieved
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              </tfoot>
-            )}
-          </table>
+            </div>
+          </div>
         </div>
       </div>
+
+      {/* Incident Evidence Modal */}
+      {selectedEvent && (
+        <DVRIncidentDetailModal
+          gatewayId={d.id}
+          location={d.location || d.id}
+          event={selectedEvent}
+          onClose={() => setSelectedEvent(null)}
+        />
       )}
     </div>
   );
-};
+}

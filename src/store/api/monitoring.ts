@@ -628,6 +628,7 @@ export interface ICellularReportItem {
 
 export interface ICellularReportData {
   gateways: ICellularReportItem[];
+  client_options?: string[];
   pagination: {
     total_items: number;
     total_pages: number;
@@ -643,9 +644,12 @@ export interface ICellularReportFilters {
   type?: string;
   provider?: string;
   location?: string;
+  client?: string;
   date_range?: string;
   page?: number;
   pageSize?: number;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
 }
 
 export const fetchCellularReport = async (
@@ -675,9 +679,18 @@ export const fetchCellularReport = async (
     !filters.location.startsWith("All")
   )
     params.append("location", filters.location);
+  if (
+    filters?.client &&
+    !filters.client.startsWith("Semua") &&
+    !filters.client.startsWith("All")
+  )
+    params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
   if (filters?.page) params.append("page", String(filters.page));
   if (filters?.pageSize) params.append("page_size", String(filters.pageSize));
+  if (filters?.sort_by) params.append("sort_by", filters.sort_by);
+  if (filters?.sort_by && filters?.sort_dir)
+    params.append("sort_dir", filters.sort_dir);
 
   const url = `${API_BASE_URL}/monitoring/reports/cellular?${params.toString()}`;
   const response = await fetch(url, { headers, cache: "no-store" });
@@ -694,6 +707,7 @@ export const useCellularReport = (filters?: ICellularReportFilters) => {
   return useQuery({
     queryKey: ["cellularReport", filters],
     queryFn: () => fetchCellularReport(filters),
+    placeholderData: (prev) => prev,
     refetchInterval: 30000,
     staleTime: 20000,
   });
@@ -722,7 +736,15 @@ export const exportCellularReportExcelUrl = (
     !filters.location.startsWith("All")
   )
     params.append("location", filters.location);
+  if (
+    filters?.client &&
+    !filters.client.startsWith("Semua") &&
+    !filters.client.startsWith("All")
+  )
+    params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
+  if (filters?.sort_by) params.append("sort_by", filters.sort_by);
+  if (filters?.sort_dir) params.append("sort_dir", filters.sort_dir);
   return `${API_BASE_URL}/monitoring/reports/cellular/export-excel?${params.toString()}`;
 };
 export const exportCellularReportCsvUrl = exportCellularReportExcelUrl;
@@ -762,6 +784,7 @@ export interface ITimelineSegment {
 
 export interface ICellularReportGatewayDetail {
   id: string;
+  customer?: string;
   status: string;
   location: string;
   type: string;
@@ -891,6 +914,50 @@ export const useCellularReportGatewayDetail = (
   });
 };
 
+export interface ICellularIncidentEvidence {
+  evidence_summary?: string | null;
+  snapshot: {
+    recorded_at: string;
+    modem_usb: string;
+    sim_status: string;
+    provider: string;
+    data_flow: string;
+    csq: number | null;
+    rsrp_dbm: string;
+    ip_address: string;
+    ping_ms: string;
+    cpu_temp: string;
+  } | null;
+  system_logs: { line: string; is_error: boolean }[];
+}
+
+export const useCellularIncidentEvidence = (
+  gatewayId: string | null | undefined,
+  startTime?: string,
+  endTime?: string,
+) => {
+  return useQuery<ICellularIncidentEvidence | null>({
+    queryKey: ["cellularIncidentEvidence", gatewayId, startTime, endTime],
+    queryFn: async () => {
+      if (!gatewayId || !startTime) return null;
+      const token = getToken();
+      const headers: HeadersInit = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const params = new URLSearchParams({ start_time: startTime });
+      if (endTime && endTime !== "-" && !endTime.toLowerCase().includes("now") && !endTime.toLowerCase().includes("ongoing")) {
+        params.append("end_time", endTime);
+      }
+      const url = `${API_BASE_URL}/monitoring/reports/cellular/gateway/${encodeURIComponent(gatewayId)}/incident-evidence?${params.toString()}`;
+      const res = await fetch(url, { headers, cache: "no-store" });
+      if (!res.ok) return null;
+      const json = await res.json();
+      return json.data as ICellularIncidentEvidence;
+    },
+    enabled: Boolean(gatewayId && startTime),
+    staleTime: 60000,
+  });
+};
+
 export interface IDVRReportItem {
   no: number;
   id: string;
@@ -912,7 +979,7 @@ export interface IDVRReportItem {
   rec_success_rate?: number;
   sla?: number;
   storage_kapasitas: string;
-  storage_terpakai_pct: number;
+  storage_terpakai_pct: number | null;
   storage_rata_rata: string;
   jumlah_event: number;
   terakhir_offline: string;
@@ -920,6 +987,7 @@ export interface IDVRReportItem {
 
 export interface IDVRReportData {
   gateways: IDVRReportItem[];
+  client_options?: string[];
   pagination: {
     total_items: number;
     total_pages: number;
@@ -935,9 +1003,12 @@ export interface IDVRReportFilters {
   type?: string;
   dvr_brand?: string;
   location?: string;
+  client?: string;
   date_range?: string;
   page?: number;
   pageSize?: number;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
 }
 
 export const fetchDVRReport = async (
@@ -963,9 +1034,18 @@ export const fetchDVRReport = async (
     !filters.location.startsWith("All")
   )
     params.append("location", filters.location);
+  if (
+    filters?.client &&
+    !filters.client.startsWith("Semua") &&
+    !filters.client.startsWith("All")
+  )
+    params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
   if (filters?.page) params.append("page", String(filters.page));
   if (filters?.pageSize) params.append("page_size", String(filters.pageSize));
+  if (filters?.sort_by) params.append("sort_by", filters.sort_by);
+  if (filters?.sort_by && filters?.sort_dir)
+    params.append("sort_dir", filters.sort_dir);
 
   const url = `${API_BASE_URL}/monitoring/reports/dvr?${params.toString()}`;
   const response = await fetch(url, { headers, cache: "no-store" });
@@ -982,6 +1062,7 @@ export const useDVRReport = (filters?: IDVRReportFilters) => {
   return useQuery({
     queryKey: ["dvrReport", filters],
     queryFn: () => fetchDVRReport(filters),
+    placeholderData: (prev) => prev,
     refetchInterval: 30000,
     staleTime: 20000,
   });
@@ -990,7 +1071,11 @@ export const useDVRReport = (filters?: IDVRReportFilters) => {
 export const exportDVRReportExcelUrl = (filters?: IDVRReportFilters) => {
   const params = new URLSearchParams();
   if (filters?.search) params.append("search", filters.search);
-  if (filters?.type && filters.type !== "Semua Tipe")
+  if (
+    filters?.type &&
+    !filters.type.startsWith("Semua") &&
+    !filters.type.startsWith("All")
+  )
     params.append("gateway_type", filters.type);
   if (
     filters?.dvr_brand &&
@@ -1004,7 +1089,15 @@ export const exportDVRReportExcelUrl = (filters?: IDVRReportFilters) => {
     !filters.location.startsWith("All")
   )
     params.append("location", filters.location);
+  if (
+    filters?.client &&
+    !filters.client.startsWith("Semua") &&
+    !filters.client.startsWith("All")
+  )
+    params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
+  if (filters?.sort_by) params.append("sort_by", filters.sort_by);
+  if (filters?.sort_dir) params.append("sort_dir", filters.sort_dir);
   return `${API_BASE_URL}/monitoring/reports/dvr/export-excel?${params.toString()}`;
 };
 export const exportDVRReportCsvUrl = exportDVRReportExcelUrl;
@@ -1052,6 +1145,11 @@ export interface IDVRReportGatewayDetail {
   id: string;
   status: string;
   location: string;
+  customer?: string;
+  cpu_dvr_status?: string;
+  sla?: number;
+  is_last_known?: boolean;
+  last_connected_at?: string;
   type: string;
   dvr_model: string;
   kamera_channels: string;
@@ -1071,7 +1169,7 @@ export interface IDVRReportGatewayDetail {
   rec_tidak_merekam_pct: string;
   rec_error: string;
   rec_error_pct: string;
-  storage_used_pct: number;
+  storage_used_pct: number | null;
   kamera_total: number;
   kamera_online: number;
   kamera_no_video: number;
@@ -1121,6 +1219,49 @@ export const useDVRReportGatewayDetail = (
   });
 };
 
+export interface IDVRIncidentEvidence {
+  evidence_summary?: string | null;
+  system_logs: { line: string; is_error: boolean }[];
+}
+
+export const fetchDVRIncidentEvidence = async (
+  gatewayId: string,
+  startTime: string,
+  endTime?: string,
+): Promise<IDVRIncidentEvidence> => {
+  const token = getToken();
+  const headers: HeadersInit = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const params = new URLSearchParams();
+  params.append("start_time", startTime);
+  if (endTime) params.append("end_time", endTime);
+
+  const url = `${API_BASE_URL}/monitoring/reports/dvr/gateway/${encodeURIComponent(gatewayId)}/incident-evidence?${params.toString()}`;
+  const response = await fetch(url, { headers, cache: "no-store" });
+  if (!response.ok) {
+    await handleFetchError(response);
+  }
+  const json = await response.json();
+  return json.data;
+};
+
+export const useDVRIncidentEvidence = (
+  gatewayId: string | null,
+  startTime: string | null,
+  endTime?: string | null,
+) => {
+  return useQuery({
+    queryKey: ["dvrIncidentEvidence", gatewayId, startTime, endTime],
+    queryFn: () =>
+      gatewayId && startTime
+        ? fetchDVRIncidentEvidence(gatewayId, startTime, endTime || undefined)
+        : null,
+    enabled: !!gatewayId && !!startTime,
+    staleTime: 60000,
+  });
+};
+
 export interface IHealthReportItem {
   no: number;
   id: string;
@@ -1149,6 +1290,7 @@ export interface IHealthReportItem {
 
 export interface IHealthReportData {
   gateways: IHealthReportItem[];
+  client_options?: string[];
   pagination: {
     total_items: number;
     total_pages: number;
@@ -1163,9 +1305,12 @@ export interface IHealthReportFilters {
   search?: string;
   type?: string;
   location?: string;
+  client?: string;
   date_range?: string;
   page?: number;
   pageSize?: number;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
 }
 
 export const fetchHealthReport = async (
@@ -1185,9 +1330,18 @@ export const fetchHealthReport = async (
     !filters.location.startsWith("All")
   )
     params.append("location", filters.location);
+  if (
+    filters?.client &&
+    !filters.client.startsWith("Semua") &&
+    !filters.client.startsWith("All")
+  )
+    params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
   if (filters?.page) params.append("page", String(filters.page));
   if (filters?.pageSize) params.append("page_size", String(filters.pageSize));
+  if (filters?.sort_by) params.append("sort_by", filters.sort_by);
+  if (filters?.sort_by && filters?.sort_dir)
+    params.append("sort_dir", filters.sort_dir);
 
   const url = `${API_BASE_URL}/monitoring/reports/health?${params.toString()}`;
   const response = await fetch(url, { headers, cache: "no-store" });
@@ -1220,6 +1374,12 @@ export const exportHealthReportExcelUrl = (filters?: IHealthReportFilters) => {
     !filters.location.startsWith("All")
   )
     params.append("location", filters.location);
+  if (
+    filters?.client &&
+    !filters.client.startsWith("Semua") &&
+    !filters.client.startsWith("All")
+  )
+    params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
   return `${API_BASE_URL}/monitoring/reports/health/export-excel?${params.toString()}`;
 };
@@ -1237,6 +1397,8 @@ export const exportHealthDetailPdfUrl = (
 export interface IHealthTrendPoint {
   date: string;
   value: number;
+  peak?: number;
+  min?: number;
   time?: string;
   day?: number;
   date_key?: string;
@@ -1252,6 +1414,11 @@ export interface IHealthReportEvent {
   description: string;
   title?: string;
   cause?: string;
+  reason?: string;
+  status?: string;
+  duration_minutes?: number;
+  metric?: string;
+  date_str?: string;
   recommendation?: string;
 }
 
@@ -1278,6 +1445,8 @@ export interface IHealthTimelineTrack {
 export interface IHealthReportGatewayDetail {
   id: string;
   status: string;
+  is_offline?: boolean;
+  customer?: string;
   location: string;
   type: string;
   cpu_spec: string;
@@ -1291,7 +1460,7 @@ export interface IHealthReportGatewayDetail {
   uptime_pct: string;
   downtime_duration?: string;
   downtime_pct?: string;
-  sla_target?: number;
+  sla_target?: string | number;
   sla_target_hours?: string;
   sla_status?: string;
   sla_downtime_allowed?: string;
@@ -1308,6 +1477,7 @@ export interface IHealthReportGatewayDetail {
   cpu_trend: IHealthTrendPoint[];
   ram_trend: IHealthTrendPoint[];
   sd_trend: IHealthTrendPoint[];
+  temp_trend?: IHealthTrendPoint[];
   timeline_tracks: IHealthTimelineTrack[];
   events: IHealthReportEvent[];
   daily_breakdown?: IDailySlaRecord[];
@@ -1350,6 +1520,34 @@ export const useHealthReportGatewayDetail = (
     enabled: !!gatewayId,
     refetchInterval: 30000,
     staleTime: 20000,
+  });
+};
+
+export const useHealthIncidentEvidence = (
+  gatewayId: string | null,
+  startTime: string | null,
+  endTime?: string | null,
+) => {
+  return useQuery<{
+    evidence_summary: string | null;
+    system_logs: { line: string; is_error: boolean }[];
+  }>({
+    queryKey: ["healthIncidentEvidence", gatewayId, startTime, endTime],
+    queryFn: async () => {
+      const token = getToken();
+      const headers: HeadersInit = {};
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+      const params = new URLSearchParams();
+      if (startTime) params.append("start_time", startTime);
+      if (endTime) params.append("end_time", endTime);
+      const url = `${API_BASE_URL}/monitoring/reports/health/gateway/${encodeURIComponent(gatewayId || "")}/incident-evidence?${params.toString()}`;
+      const response = await fetch(url, { headers, cache: "no-store" });
+      if (!response.ok) return { evidence_summary: null, system_logs: [] };
+      const json = await response.json();
+      return json.data || { evidence_summary: null, system_logs: [] };
+    },
+    enabled: Boolean(gatewayId && startTime),
+    staleTime: 60000,
   });
 };
 
@@ -2036,6 +2234,8 @@ export interface ISLAReportFilters {
   client?: string;
   page?: number;
   pageSize?: number;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
 }
 
 export interface ISLAReportItem {
@@ -2085,6 +2285,7 @@ export interface ISLAReportItem {
 export interface ISLAReportSummary {
   total_gateways: number;
   total_locations: number;
+  inactive_devices_count?: number;
   device_online_count: number;
   device_offline_count: number;
   total_cameras: number;
@@ -2154,6 +2355,9 @@ export const fetchSLAReport = async (
   if (filters?.page) params.append("page", filters.page.toString());
   if (filters?.pageSize)
     params.append("page_size", filters.pageSize.toString());
+  if (filters?.sort_by) params.append("sort_by", filters.sort_by);
+  if (filters?.sort_by && filters?.sort_dir)
+    params.append("sort_dir", filters.sort_dir);
 
   const url = `${API_BASE_URL}/monitoring/reports/sla?${params.toString()}`;
   const response = await fetch(url, { headers, cache: "no-store" });
@@ -2196,6 +2400,15 @@ export const exportSLAReportExcelUrl = (filters?: ISLAReportFilters) => {
     params.append("client", filters.client);
   if (filters?.date_range) params.append("date_range", filters.date_range);
   return `${API_BASE_URL}/monitoring/reports/sla/export-excel?${params.toString()}`;
+};
+
+export const exportSLADetailPdfUrl = (
+  gatewayId: string,
+  dateRange?: string,
+) => {
+  const params = new URLSearchParams();
+  if (dateRange) params.append("date_range", dateRange);
+  return `${API_BASE_URL}/monitoring/reports/sla/gateway/${encodeURIComponent(gatewayId)}/export-pdf?${params.toString()}`;
 };
 
 export interface ISLAReportGatewayDetail {
@@ -2394,7 +2607,7 @@ export interface IOverviewSummaryData {
     variant_breakdown?: Record<string, { black: number; white: number }>;
     total_storage_tb: number;
     used_storage_tb: number;
-    storage_used_pct: number;
+    storage_used_pct: number | null;
     top_brand: string;
     sla_pct: number;
   };
@@ -3070,6 +3283,8 @@ export interface IPredictiveFilters {
   sortOrder?: "asc" | "desc";
   page?: number;
   pageSize?: number;
+  sort_by?: string;
+  sort_dir?: "asc" | "desc";
 }
 
 export interface IPredictiveTrendPoint {

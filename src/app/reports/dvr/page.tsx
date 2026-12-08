@@ -18,20 +18,20 @@ import {
   ClientFilterDropdown,
 } from "@/components/ui";
 import { DVRReportDetailCard } from "@/components/reports/dvr/DVRReportDetailCard";
-import { MoreHorizontal, Video } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
 import { getCurrentMonthPeriodStr } from "@/lib/reportPeriodUtils";
 
 export default function ReportDVRPage() {
   const [filters, setFilters] = useState<IDVRReportFilters>({
     search: "",
     type: "All Types",
+    client: "All Clients",
     date_range: getCurrentMonthPeriodStr(),
 
     page: 1,
     pageSize: 50,
   });
 
-  const [clientFilter, setClientFilter] = useState("All Clients");
   const [selectedGateways, setSelectedGateways] = useState<string[]>([]);
   const [selectedGatewayId, setSelectedGatewayId] = useState<string | null>(
     null,
@@ -50,12 +50,15 @@ export default function ReportDVRPage() {
   }, []);
 
   // Fetch real-time telemetry from Python backend (FastAPI)
-  const { data: reportData, isLoading } = useDVRReport(filters);
+  const { data: reportData, isLoading, isFetching } = useDVRReport(filters);
 
   const gateways = reportData?.gateways || [];
   const pagination = reportData?.pagination;
 
   const clientOptions = useMemo(() => {
+    if (reportData?.client_options && reportData.client_options.length > 0) {
+      return reportData.client_options;
+    }
     return Array.from(
       new Set(
         gateways
@@ -63,16 +66,9 @@ export default function ReportDVRPage() {
           .filter((c): c is string => Boolean(c && c !== "-"))
       )
     );
-  }, [gateways]);
+  }, [reportData?.client_options, gateways]);
 
-  const displayedGateways = useMemo(() => {
-    if (!clientFilter || clientFilter === "All Clients") return gateways;
-    return gateways.filter(
-      (g) =>
-        ((g as any).customer || "").toLowerCase() === clientFilter.toLowerCase() ||
-        ((g as any).client_name || "").toLowerCase() === clientFilter.toLowerCase()
-    );
-  }, [gateways, clientFilter]);
+  const displayedGateways = gateways;
 
   const handleFilterChange = (key: keyof IDVRReportFilters, value: any) => {
     setFilters((prev) => ({
@@ -88,6 +84,37 @@ export default function ReportDVRPage() {
 
   const handlePageSizeChange = (pageSize: number) => {
     setFilters((prev) => ({ ...prev, pageSize, page: 1 }));
+  };
+
+  const handleSort = (col: string) => {
+    const defaultDir: "asc" | "desc" =
+      col === "cpu_dvr_offline" ||
+      col === "rec_tidak_merekam" ||
+      col === "kamera_offline"
+        ? "desc"
+        : "asc";
+    const secondDir: "asc" | "desc" = defaultDir === "desc" ? "asc" : "desc";
+
+    setFilters((prev) => {
+      if (prev.sort_by !== col) {
+        return { ...prev, sort_by: col, sort_dir: defaultDir, page: 1 };
+      }
+      if (prev.sort_dir === defaultDir) {
+        return { ...prev, sort_by: col, sort_dir: secondDir, page: 1 };
+      }
+      return { ...prev, sort_by: undefined, sort_dir: undefined, page: 1 };
+    });
+  };
+
+  const renderSortIcon = (col: string) => {
+    if (filters.sort_by !== col) {
+      return <ArrowUpDown className="size-3 opacity-40 shrink-0" />;
+    }
+    return filters.sort_dir === "asc" ? (
+      <ArrowUp className="size-3 text-blue-500 dark:text-blue-400 shrink-0" />
+    ) : (
+      <ArrowDown className="size-3 text-blue-500 dark:text-blue-400 shrink-0" />
+    );
   };
 
   const toggleSelectAll = () => {
@@ -230,11 +257,17 @@ export default function ReportDVRPage() {
       },
       {
         id: "cpu_dvr_offline",
-        header: "Offline",
+        header: "Downtime",
         align: "center",
         className: "bg-blue-500/[0.025] dark:bg-blue-500/[0.04]",
         cell: (gw) => (
-          <span className="font-bold text-[#e2445c] whitespace-nowrap">
+          <span
+            className={`font-bold whitespace-nowrap ${
+              gw.cpu_dvr_offline !== "0m" && gw.cpu_dvr_offline !== "0h"
+                ? "text-[#e2445c]"
+                : "text-slate-400"
+            }`}
+          >
             {gw.cpu_dvr_offline}
           </span>
         ),
@@ -251,7 +284,51 @@ export default function ReportDVRPage() {
           </span>
         ),
       },
-      // Group 2: Camera Status (Apple Cyan Group)
+      // Group 2: Recording Status (Apple Amber Group)
+      {
+        id: "rec_uptime",
+        header: "Record",
+        align: "center",
+        className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
+        cell: (gw) => (
+          <span className="font-bold text-[#00c875] whitespace-nowrap">
+            {gw.rec_uptime}
+          </span>
+        ),
+      },
+      {
+        id: "rec_tidak_merekam",
+        header: "Not Record",
+        align: "center",
+        className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
+        cell: (gw) => (
+          <span
+            className={`font-bold whitespace-nowrap ${
+              gw.rec_tidak_merekam !== "0m" && gw.rec_tidak_merekam !== "0h"
+                ? "text-[#e2445c]"
+                : "text-slate-400"
+            }`}
+          >
+            {gw.rec_tidak_merekam}
+          </span>
+        ),
+      },
+      {
+        id: "rec_success_rate",
+        header: "Success Rate",
+        align: "center",
+        className:
+          "bg-amber-500/[0.025] dark:bg-amber-500/[0.04] border-r-2 border-r-amber-300 dark:border-r-amber-700/80",
+        cell: (gw) => {
+          const sr = gw.rec_success_rate ?? 100.0;
+          return (
+            <span className="text-slate-800 dark:text-slate-200 whitespace-nowrap font-medium">
+              {sr}%
+            </span>
+          );
+        },
+      },
+      // Group 3: Camera Status (Apple Cyan Group)
       {
         id: "kamera_total",
         header: "Total",
@@ -312,92 +389,7 @@ export default function ReportDVRPage() {
           );
         },
       },
-      // Group 3: Recording Status (Apple Amber Group)
-      {
-        id: "rec_uptime",
-        header: "Record",
-        align: "center",
-        className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
-        cell: (gw) => (
-          <span className="font-bold text-[#00c875] whitespace-nowrap">
-            {gw.rec_uptime}
-          </span>
-        ),
-      },
-      {
-        id: "rec_tidak_merekam",
-        header: "Not Record",
-        align: "center",
-        className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.rec_tidak_merekam !== "0m" && gw.rec_tidak_merekam !== "0h"
-                ? "text-[#e2445c]"
-                : "text-slate-400"
-            }`}
-          >
-            {gw.rec_tidak_merekam}
-          </span>
-        ),
-      },
-      {
-        id: "rec_success_rate",
-        header: "Success Rate",
-        align: "center",
-        className:
-          "bg-amber-500/[0.025] dark:bg-amber-500/[0.04] border-r-2 border-r-amber-300 dark:border-r-amber-700/80",
-        cell: (gw) => {
-          const sr = gw.rec_success_rate ?? 100.0;
-          return (
-            <span className="text-slate-800 dark:text-slate-200 whitespace-nowrap font-medium">
-              {sr}%
-            </span>
-          );
-        },
-      },
-      // Group 4: DVR Storage (Apple Teal Group)
-      {
-        id: "storage_kapasitas",
-        header: "Capacity",
-        align: "center",
-        className: "bg-teal-500/[0.025] dark:bg-teal-500/[0.04]",
-        cell: (gw) => (
-          <span className="text-slate-700 dark:text-slate-300 font-mono whitespace-nowrap text-[11px]">
-            {gw.storage_kapasitas}
-          </span>
-        ),
-      },
-      {
-        id: "storage_terpakai_pct",
-        header: "Used",
-        className: "bg-teal-500/[0.025] dark:bg-teal-500/[0.04]",
-        cell: (gw) => (
-          <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <div className="w-10 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden shrink-0">
-              <div
-                className={`h-full ${getStoragePillColor(gw.storage_terpakai_pct)}`}
-                style={{ width: `${Math.min(100, gw.storage_terpakai_pct)}%` }}
-              />
-            </div>
-            <span className="text-[11px] font-mono text-slate-700 dark:text-slate-300">
-              {gw.storage_terpakai_pct}%
-            </span>
-          </div>
-        ),
-      },
-      {
-        id: "storage_rata_rata",
-        header: "Retention",
-        align: "center",
-        className:
-          "bg-teal-500/[0.025] dark:bg-teal-500/[0.04] border-r-2 border-r-teal-300 dark:border-r-teal-700/80",
-        cell: (gw) => (
-          <span className="font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-            {gw.storage_rata_rata}
-          </span>
-        ),
-      },
+      /* DVR Storage removed from main table — shown in Device Detail & PDF */
       // Trailing Group: SLA (Combined: CPU-DVR, Camera Status, Recording Status)
       {
         id: "sla",
@@ -457,9 +449,13 @@ export default function ReportDVRPage() {
         </th>
         <th
           rowSpan={2}
-          className="py-2.5 px-3.5 text-left border-r border-slate-200/80 dark:border-slate-800/60 bg-slate-100 dark:bg-[#0e1628] w-[200px] max-w-[200px]"
+          onClick={() => handleSort("location")}
+          className="py-2.5 px-3.5 text-left border-r border-slate-200/80 dark:border-slate-800/60 bg-slate-100 dark:bg-[#0e1628] w-[200px] max-w-[200px] cursor-pointer select-none hover:bg-slate-200/60 dark:hover:bg-slate-800/60 transition-colors"
         >
-          Location
+          <span className="inline-flex items-center gap-1.5">
+            <span>Location</span>
+            {renderSortIcon("location")}
+          </span>
         </th>
         <th
           rowSpan={2}
@@ -482,15 +478,7 @@ export default function ReportDVRPage() {
           CPU &ndash; DVR Communication
         </th>
 
-        {/* Group 2: Camera Status (Apple Cyan) */}
-        <th
-          colSpan={4}
-          className="py-2 px-3 text-center border-r-2 border-r-cyan-300 dark:border-r-cyan-700 font-bold text-cyan-900 dark:text-cyan-200 bg-[#e6fbf5] dark:bg-[#062422] border-b border-b-cyan-200 dark:border-b-cyan-800/60"
-        >
-          Camera Status
-        </th>
-
-        {/* Group 3: Recording Status (Apple Amber) */}
+        {/* Group 2: Recording Status (Apple Amber) */}
         <th
           colSpan={3}
           className="py-2 px-3 text-center border-r-2 border-r-amber-300 dark:border-r-amber-700 font-bold text-amber-900 dark:text-amber-200 bg-[#fffbeb] dark:bg-[#261705] border-b border-b-amber-200 dark:border-b-amber-800/60"
@@ -498,70 +486,123 @@ export default function ReportDVRPage() {
           Recording Status
         </th>
 
-        {/* Group 4: DVR Storage (Apple Teal) */}
+        {/* Group 3: Camera Status (Apple Cyan) */}
         <th
-          colSpan={3}
-          className="py-2 px-3 text-center border-r-2 border-r-teal-300 dark:border-r-teal-700 font-bold text-teal-900 dark:text-teal-200 bg-[#f0fdf4] dark:bg-[#05210f] border-b border-b-teal-200 dark:border-b-teal-800/60"
+          colSpan={4}
+          className="py-2 px-3 text-center border-r-2 border-r-cyan-300 dark:border-r-cyan-700 font-bold text-cyan-900 dark:text-cyan-200 bg-[#e6fbf5] dark:bg-[#062422] border-b border-b-cyan-200 dark:border-b-cyan-800/60"
         >
-          DVR Storage
+          Camera Status
         </th>
 
         {/* Individual Trailing Column: SLA (Apple Purple) */}
         <th
           rowSpan={2}
-          className="py-2.5 px-4 text-center whitespace-nowrap border-r-2 border-r-purple-300 dark:border-r-purple-700 font-bold bg-[#f5f0ff] dark:bg-[#1a0f30] text-purple-900 dark:text-purple-200"
+          onClick={() => handleSort("sla")}
+          className="py-2.5 px-4 text-center whitespace-nowrap border-r-2 border-r-purple-300 dark:border-r-purple-700 font-bold bg-[#f5f0ff] dark:bg-[#1a0f30] text-purple-900 dark:text-purple-200 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
         >
-          UPTIME
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>UPTIME</span>
+            {renderSortIcon("sla")}
+          </span>
         </th>
       </tr>
 
       {/* Level 2 Sub-headers */}
       <tr className="border-b border-slate-200/80 dark:border-slate-800/80 text-[11px] font-semibold">
         {/* Under CPU - DVR (Blue Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-[#00c875] bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50">
-          Uptime
+        <th
+          onClick={() => handleSort("cpu_dvr_uptime")}
+          className="py-2 px-2.5 text-center whitespace-nowrap text-[#00c875] bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Uptime</span>
+            {renderSortIcon("cpu_dvr_uptime")}
+          </span>
         </th>
-        <th className="py-2 px-2.5 text-center text-[#e2445c] bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50">
-          Offline
+        <th
+          onClick={() => handleSort("cpu_dvr_offline")}
+          className="py-2 px-2.5 text-center whitespace-nowrap text-[#e2445c] bg-[#f4f8ff] dark:bg-[#08152b] border-r border-blue-200/60 dark:border-blue-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Downtime</span>
+            {renderSortIcon("cpu_dvr_offline")}
+          </span>
         </th>
-        <th className="py-2 px-2.5 text-center whitespace-nowrap text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r-2 border-r-blue-300 dark:border-r-blue-700">
-          Success Rate
-        </th>
-
-        {/* Under Camera Status (Cyan Sub-headers) */}
-        <th className="py-2 px-2 text-center text-[#00d2d3] bg-[#effcf8] dark:bg-[#041a18] border-r border-cyan-200/60 dark:border-cyan-900/50">
-          Total
-        </th>
-        <th className="py-2 px-2 text-center text-[#00c875] bg-[#effcf8] dark:bg-[#041a18] border-r border-cyan-200/60 dark:border-cyan-900/50">
-          Online
-        </th>
-        <th className="py-2 px-2 text-center text-[#e2445c] bg-[#effcf8] dark:bg-[#041a18] border-r border-cyan-200/60 dark:border-cyan-900/50">
-          Loss
-        </th>
-        <th className="py-2 px-2 text-center whitespace-nowrap text-cyan-900 dark:text-cyan-200 bg-[#effcf8] dark:bg-[#041a18] border-r-2 border-r-cyan-300 dark:border-r-cyan-700">
-          Success Rate
+        <th
+          onClick={() => handleSort("cpu_dvr_success_rate")}
+          className="py-2 px-2.5 text-center whitespace-nowrap text-blue-900 dark:text-blue-200 bg-[#f4f8ff] dark:bg-[#08152b] border-r-2 border-r-blue-300 dark:border-r-blue-700 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Success Rate</span>
+            {renderSortIcon("cpu_dvr_success_rate")}
+          </span>
         </th>
 
         {/* Under Recording Status (Amber Sub-headers) */}
-        <th className="py-2 px-2.5 text-center text-[#00c875] bg-[#fffdf5] dark:bg-[#1a0f02] border-r border-amber-200/60 dark:border-amber-900/50">
-          Record
+        <th
+          onClick={() => handleSort("rec_uptime")}
+          className="py-2 px-2.5 text-center whitespace-nowrap text-[#00c875] bg-[#fffdf5] dark:bg-[#1a0f02] border-r border-amber-200/60 dark:border-amber-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Record</span>
+            {renderSortIcon("rec_uptime")}
+          </span>
         </th>
-        <th className="py-2 px-2.5 text-center text-[#e2445c] bg-[#fffdf5] dark:bg-[#1a0f02] border-r border-amber-200/60 dark:border-amber-900/50">
-          Not Record
+        <th
+          onClick={() => handleSort("rec_tidak_merekam")}
+          className="py-2 px-2.5 text-center whitespace-nowrap text-[#e2445c] bg-[#fffdf5] dark:bg-[#1a0f02] border-r border-amber-200/60 dark:border-amber-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Not Record</span>
+            {renderSortIcon("rec_tidak_merekam")}
+          </span>
         </th>
-        <th className="py-2 px-2.5 text-center whitespace-nowrap text-amber-900 dark:text-amber-200 bg-[#fffdf5] dark:bg-[#1a0f02] border-r-2 border-r-amber-300 dark:border-r-amber-700">
-          Success Rate
+        <th
+          onClick={() => handleSort("rec_success_rate")}
+          className="py-2 px-2.5 text-center whitespace-nowrap text-amber-900 dark:text-amber-200 bg-[#fffdf5] dark:bg-[#1a0f02] border-r-2 border-r-amber-300 dark:border-r-amber-700 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Success Rate</span>
+            {renderSortIcon("rec_success_rate")}
+          </span>
         </th>
 
-        {/* Under DVR Storage (Teal Sub-headers) */}
-        <th className="py-2 px-2.5 text-center whitespace-nowrap text-teal-900 dark:text-teal-200 bg-[#f7fef9] dark:bg-[#03170a] border-r border-teal-200/60 dark:border-teal-900/50">
-          Capacity
+        {/* Under Camera Status (Cyan Sub-headers) */}
+        <th
+          onClick={() => handleSort("kamera_total")}
+          className="py-2 px-2 text-center whitespace-nowrap text-[#00d2d3] bg-[#effcf8] dark:bg-[#041a18] border-r border-cyan-200/60 dark:border-cyan-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Total</span>
+            {renderSortIcon("kamera_total")}
+          </span>
         </th>
-        <th className="py-2 px-2.5 text-center whitespace-nowrap text-teal-900 dark:text-teal-200 bg-[#f7fef9] dark:bg-[#03170a] border-r border-teal-200/60 dark:border-teal-900/50">
-          Used
+        <th
+          onClick={() => handleSort("kamera_online")}
+          className="py-2 px-2 text-center whitespace-nowrap text-[#00c875] bg-[#effcf8] dark:bg-[#041a18] border-r border-cyan-200/60 dark:border-cyan-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Online</span>
+            {renderSortIcon("kamera_online")}
+          </span>
         </th>
-        <th className="py-2 px-2.5 text-center whitespace-nowrap text-teal-900 dark:text-teal-200 bg-[#f7fef9] dark:bg-[#03170a] border-r-2 border-r-teal-300 dark:border-r-teal-700">
-          Retention
+        <th
+          onClick={() => handleSort("kamera_offline")}
+          className="py-2 px-2 text-center whitespace-nowrap text-[#e2445c] bg-[#effcf8] dark:bg-[#041a18] border-r border-cyan-200/60 dark:border-cyan-900/50 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Loss</span>
+            {renderSortIcon("kamera_offline")}
+          </span>
+        </th>
+        <th
+          onClick={() => handleSort("kamera_success_rate")}
+          className="py-2 px-2 text-center whitespace-nowrap text-cyan-900 dark:text-cyan-200 bg-[#effcf8] dark:bg-[#041a18] border-r-2 border-r-cyan-300 dark:border-r-cyan-700 cursor-pointer select-none hover:brightness-95 dark:hover:brightness-125 transition-all"
+        >
+          <span className="inline-flex items-center justify-center gap-1">
+            <span>Success Rate</span>
+            {renderSortIcon("kamera_success_rate")}
+          </span>
         </th>
       </tr>
     </>
@@ -575,12 +616,12 @@ export default function ReportDVRPage() {
           inline
           search={filters.search || ""}
           onSearchChange={(val) => handleFilterChange("search", val)}
-          searchPlaceholder="Search Gateway ID / Location..."
+          searchPlaceholder="Search Location / Device ID..."
           actions={
             <div className="flex items-center gap-2">
               <ClientFilterDropdown
-                value={clientFilter}
-                onChange={(val) => setClientFilter(val)}
+                value={filters.client || "All Clients"}
+                onChange={(val) => handleFilterChange("client", val)}
                 options={clientOptions}
               />
               <TypeFilterDropdown
@@ -614,7 +655,7 @@ export default function ReportDVRPage() {
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
           customHeaderRow={customHeaderRow}
-          isLoading={isLoading}
+          isLoading={isLoading || isFetching}
           className={
             selectedGatewayId ? "min-h-125" : "h-[calc(100vh-84px)] flex-1"
           }
