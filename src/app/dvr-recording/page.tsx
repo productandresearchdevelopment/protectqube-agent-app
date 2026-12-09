@@ -217,11 +217,7 @@ export default function DVRRecordingPage() {
       defaultSortOrder: "asc",
       cell: (item) => {
         if (item.has_dvr === false || item.cpu_dvr === "Not Installed") {
-          return (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700 whitespace-nowrap">
-              Not Installed
-            </span>
-          );
+          return <span className="font-mono text-xs text-slate-400">-</span>;
         }
         const isOffline = (item.status || "").toLowerCase() === "offline";
         if (isOffline) {
@@ -328,7 +324,7 @@ export default function DVRRecordingPage() {
           item.cpu_dvr === "Not Installed" ||
           item.recording_status === "N/A"
         ) {
-          return <span className="font-mono text-xs text-slate-400">N/A</span>;
+          return <span className="font-mono text-xs text-slate-400">-</span>;
         }
         const isOffline = (item.status || "").toLowerCase() === "offline";
         const recStr = item.recording_status || "Not Recording";
@@ -401,7 +397,7 @@ export default function DVRRecordingPage() {
       defaultSortOrder: "desc",
       cell: (item) => {
         if (item.has_dvr === false || item.cpu_dvr === "Not Installed") {
-          return <span className="font-mono text-xs text-slate-400">N/A</span>;
+          return <span className="font-mono text-xs text-slate-400">-</span>;
         }
         const isOffline = (item.status || "").toLowerCase() === "offline";
         const pct =
