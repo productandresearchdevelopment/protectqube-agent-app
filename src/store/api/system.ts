@@ -53,6 +53,8 @@ export const useUsers = (params?: { search?: string; role_id?: string }) => {
   return useQuery({
     queryKey: ["users", params],
     queryFn: () => fetchUsers(params),
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -152,6 +154,8 @@ export const useRoles = (params?: { search?: string }) => {
   return useQuery({
     queryKey: ["roles", params],
     queryFn: () => fetchRoles(params),
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -241,6 +245,8 @@ export const useRolePermissions = (roleId?: string | null) => {
     queryKey: ["rolePermissions", roleId],
     queryFn: () => fetchRolePermissions(roleId || ""),
     enabled: Boolean(roleId),
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -344,6 +350,8 @@ export const useModules = (params?: { search?: string }) => {
   return useQuery({
     queryKey: ["modules", params],
     queryFn: () => fetchModules(params),
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -440,6 +448,8 @@ export const useModuleTypes = () => {
   return useQuery({
     queryKey: ["moduleTypes"],
     queryFn: fetchModuleTypes,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -563,6 +573,8 @@ export const useClients = (params?: {
   return useQuery({
     queryKey: ["clients", params],
     queryFn: () => fetchClients(params),
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -719,6 +731,8 @@ export const useConfigDevices = (params?: {
   return useQuery({
     queryKey: ["devices", params],
     queryFn: () => fetchConfigDevices(params),
+    staleTime: 30000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -727,6 +741,7 @@ export const useConfigDevice = (id?: string | null) => {
     queryKey: ["devices", id],
     queryFn: () => fetchConfigDevice(id!),
     enabled: Boolean(id),
+    staleTime: 30000,
   });
 };
 

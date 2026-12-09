@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { useDVRGatewayDetail } from "@/store/api/monitoring";
+import { useDVRGatewayDetail, useRebootDVRGateway } from "@/store/api/monitoring";
 import { DeviceTypeBadge } from "@/components/ui";
 import {
   Video,
@@ -19,6 +19,8 @@ import {
   Camera,
   ExternalLink,
   X,
+  RotateCw,
+  Loader2,
 } from "lucide-react";
 
 interface DVRDeviceDetailCardProps {
@@ -97,13 +99,47 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
   onStatusSync,
 }) => {
   const { data: d, isLoading } = useDVRGatewayDetail(gatewayId);
+  const rebootMutation = useRebootDVRGateway();
   const [activeTab, setActiveTab] = useState<"cameras" | "events" | "logs">(
     "cameras"
   );
   const [expandedEvtKey, setExpandedEvtKey] = useState<string | null>(null);
+  const [showRebootModal, setShowRebootModal] = useState(false);
+  const [rebootFeedback, setRebootFeedback] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
 
   const isOnline = d?.status === "Online" && !d?.is_offline;
   const isOffline = d ? !isOnline : false;
+  const canRebootDvr = Boolean(d && d.has_dvr !== false);
+
+  useEffect(() => {
+    setRebootFeedback(null);
+    setShowRebootModal(false);
+  }, [gatewayId]);
+
+  const handleConfirmReboot = async () => {
+    if (!d) return;
+    setRebootFeedback(null);
+    try {
+      const res = await rebootMutation.mutateAsync(d.id);
+      setShowRebootModal(false);
+      setRebootFeedback({
+        type: "success",
+        message:
+          res?.message ||
+          res?.data?.message ||
+          `Reboot command (REBOOT_NVR) dispatched to ${d.id}.`,
+      });
+    } catch (err: any) {
+      setShowRebootModal(false);
+      setRebootFeedback({
+        type: "error",
+        message: err?.message || "Failed to dispatch DVR reboot command.",
+      });
+    }
+  };
 
   // Keep parent DVR table row synced if detail snapshot is fresher than last table poll
   useEffect(() => {
@@ -293,6 +329,24 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowRebootModal(true)}
+            disabled={!canRebootDvr || rebootMutation.isPending}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-rose-300 dark:border-rose-500/40 bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-600 dark:text-[#e2445c] disabled:opacity-45 disabled:cursor-not-allowed active:scale-95 transition-all cursor-pointer"
+            title={
+              d.has_dvr === false
+                ? "No DVR installed on this device"
+                : "Send remote REBOOT_NVR command via MQTT"
+            }
+          >
+            {rebootMutation.isPending ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <RotateCw className="size-3.5" />
+            )}
+            <span>{rebootMutation.isPending ? "Rebooting..." : "Reboot DVR"}</span>
+          </button>
           <Link
             href={`/reports/dvr?search=${encodeURIComponent(d.id)}`}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#0073ea] hover:bg-blue-600 active:scale-95 text-white shadow-xs transition-all"
@@ -315,6 +369,32 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
       </div>
 
       <div className="p-5 space-y-5">
+        {rebootFeedback && (
+          <div
+            className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-xs font-semibold ${
+              rebootFeedback.type === "success"
+                ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-[#00c875]"
+                : "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-[#e2445c]"
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {rebootFeedback.type === "success" ? (
+                <CheckCircle2 className="size-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="size-4 shrink-0" />
+              )}
+              <span className="truncate">{rebootFeedback.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRebootFeedback(null)}
+              className="p-0.5 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+              title="Dismiss"
+            >
+              <X className="size-3.5" />
+            </button>
+          </div>
+        )}
         {/* 2. CONDITION SUMMARY BANNER */}
         <div className={`rounded-xl border p-4 shadow-2xs ${visual.banner}`}>
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -861,6 +941,86 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Confirm DVR Reboot Modal */}
+      {showRebootModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => !rebootMutation.isPending && setShowRebootModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-[#0c1527] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="size-8 rounded-lg bg-rose-500/15 text-rose-600 dark:text-[#e2445c] flex items-center justify-center">
+                  <RotateCw className="size-4" />
+                </div>
+                <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                  Reboot DVR?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={rebootMutation.isPending}
+                onClick={() => setShowRebootModal(false)}
+                className="size-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-slate-600 dark:text-slate-300">
+              <p>
+                Are you sure you want to reboot the DVR at{" "}
+                <span className="font-bold text-slate-900 dark:text-white">{d.location}</span>?
+              </p>
+              {d.ip_address && d.ip_address !== "-" && (
+                <div className="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                  <span className="text-slate-500 dark:text-slate-400 font-medium">DVR IP Address</span>
+                  <span className="font-mono font-bold text-slate-800 dark:text-slate-100">{d.ip_address}</span>
+                </div>
+              )}
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
+                <p className="font-semibold text-slate-700 dark:text-slate-300">What will happen:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>The DVR/NVR unit will immediately restart.</li>
+                  <li>CCTV recording and camera feeds will pause for ~1–2 minutes.</li>
+                  <li>Recording will resume automatically once the DVR is back online.</li>
+                </ul>
+              </div>
+              {isOffline && (
+                <p className="text-[11px] font-medium text-amber-700 dark:text-[#fdab3d] bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30 rounded-lg px-3 py-2">
+                  This device is currently Offline. The reboot will only run if it is still reachable.
+                </p>
+              )}
+            </div>
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 bg-slate-50/60 dark:bg-slate-900/40">
+              <button
+                type="button"
+                disabled={rebootMutation.isPending}
+                onClick={() => setShowRebootModal(false)}
+                className="px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rebootMutation.isPending}
+                onClick={handleConfirmReboot}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#e2445c] hover:bg-rose-600 text-white shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {rebootMutation.isPending ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <RotateCw className="size-3.5" />
+                )}
+                <span>{rebootMutation.isPending ? "Rebooting..." : "Yes, Reboot DVR"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

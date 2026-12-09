@@ -147,6 +147,8 @@ export const useNotificationEvents = (
   return useQuery({
     queryKey: ["notificationEvents", page, limit, filters?.search, filters?.category, filters?.configured_only],
     queryFn: () => fetchNotificationEvents(page, limit, filters),
+    staleTime: 30000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -242,7 +244,9 @@ export const useNotificationDeliveries = (page = 1, limit = 20, status?: string)
   return useQuery({
     queryKey: ["notificationDeliveries", page, limit, status],
     queryFn: () => fetchNotificationDeliveries(page, limit, status),
-    refetchInterval: 10000,
+    refetchInterval: 15000,
+    staleTime: 10000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -266,6 +270,8 @@ export const useDestinations = (providerKey?: string) => {
     queryKey: ["notificationDestinations", providerKey],
     queryFn: () => fetchDestinations(providerKey),
     enabled: !!providerKey,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 

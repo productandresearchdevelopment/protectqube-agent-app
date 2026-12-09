@@ -232,6 +232,8 @@ export const useSystemHealthDashboard = (filters?: ISystemHealthFilters) => {
     queryKey: ["systemHealthDashboard", filters],
     queryFn: () => fetchSystemHealthDashboard(filters),
     refetchInterval: 60000,
+    staleTime: 25000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -452,6 +454,8 @@ export const useCellularDashboard = (filters?: ICellularFilters) => {
     queryKey: ["cellularDashboard", filters],
     queryFn: () => fetchCellularDashboard(filters),
     refetchInterval: 60000,
+    staleTime: 25000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -597,6 +601,8 @@ export const useDVRDashboard = (filters?: IDVRFilters) => {
     queryKey: ["dvrDashboard", filters],
     queryFn: () => fetchDVRDashboard(filters),
     refetchInterval: 60000,
+    staleTime: 25000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -1360,6 +1366,7 @@ export const useHealthReport = (filters?: IHealthReportFilters) => {
     queryFn: () => fetchHealthReport(filters),
     refetchInterval: 30000,
     staleTime: 20000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -1746,6 +1753,7 @@ export const useGatewayDetail = (gatewayId: string | null) => {
     queryFn: () => (gatewayId ? fetchGatewayDetail(gatewayId) : null),
     enabled: !!gatewayId,
     refetchInterval: 60000,
+    staleTime: 20000,
   });
 };
 
@@ -1939,6 +1947,7 @@ export const useCellularGatewayDetail = (gatewayId: string | null) => {
     queryFn: () => (gatewayId ? fetchCellularGatewayDetail(gatewayId) : null),
     enabled: !!gatewayId,
     refetchInterval: 60000,
+    staleTime: 20000,
   });
 };
 
@@ -2143,6 +2152,7 @@ export const useDVRGatewayDetail = (gatewayId: string | null) => {
     queryFn: () => (gatewayId ? fetchDVRGatewayDetail(gatewayId) : null),
     enabled: !!gatewayId,
     refetchInterval: 60000,
+    staleTime: 20000,
   });
 };
 
@@ -2374,6 +2384,7 @@ export const useSLAReport = (filters?: ISLAReportFilters) => {
     queryFn: () => fetchSLAReport(filters),
     refetchInterval: 30000,
     staleTime: 20000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -2478,7 +2489,7 @@ export const useSLAReportGatewayDetail = (
       gatewayId ? fetchSLAReportGatewayDetail(gatewayId, dateRange) : null,
     enabled: Boolean(gatewayId),
     refetchInterval: 30000,
-    staleTime: 15000,
+    staleTime: 20000,
   });
 };
 
@@ -2677,6 +2688,7 @@ export const useOverviewSummary = () => {
     queryFn: fetchOverviewSummary,
     refetchInterval: 60000,
     staleTime: 30000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -2734,6 +2746,7 @@ export const useOverviewOfflineDiagnostics = (
       ),
     enabled,
     staleTime: 15000,
+    placeholderData: (prev) => prev,
   });
 };
 
@@ -2874,7 +2887,7 @@ export const useIncidentAnalytics = (params?: IIncidentAnalyticsParams) => {
     queryKey: ["incidentAnalytics", params],
     queryFn: () => fetchIncidentAnalytics(params),
     refetchInterval: 30000,
-    staleTime: 15000,
+    staleTime: 20000,
   });
 };
 

@@ -34,6 +34,8 @@ export const useIntegrations = () => {
   return useQuery({
     queryKey: ["integrations"],
     queryFn: fetchIntegrations,
+    staleTime: 60000,
+    placeholderData: (prev) => prev,
   });
 };
 
