@@ -184,11 +184,29 @@ export default function ReportSLAPage() {
   }, [summary]);
 
   // Status Badge Helper matching the client visual spec
-  const renderStatusBadge = (status: string) => {
+  const renderStatusBadge = (status: string, muted = false) => {
     if (!status || status === "-" || status === "N/A") {
       return (
         <span className="inline-flex items-center justify-center px-2 py-0.5 text-xs font-semibold text-slate-400 dark:text-slate-500">
           —
+        </span>
+      );
+    }
+    if (status === "Not Installed") {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 whitespace-nowrap">
+          Not Installed
+        </span>
+      );
+    }
+    if (muted) {
+      return (
+        <span
+          title="Last known status before device went offline"
+          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700"
+        >
+          <span className="size-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+          {status}
         </span>
       );
     }
@@ -323,7 +341,7 @@ export default function ReportSLAPage() {
         header: "Status",
         align: "center",
         className: "bg-emerald-500/[0.02] dark:bg-emerald-500/[0.03] border-r border-emerald-100/60 dark:border-emerald-950/40",
-        cell: (gw) => renderStatusBadge(gw.dvr_status),
+        cell: (gw) => renderStatusBadge(gw.dvr_status, gw.smartbox_status !== "Online"),
       },
       {
         id: "dvr_uptime",
@@ -331,19 +349,22 @@ export default function ReportSLAPage() {
         align: "center",
         className:
           "bg-emerald-500/[0.02] dark:bg-emerald-500/[0.03] border-r-2 border-r-emerald-300 dark:border-r-emerald-700/80",
-        cell: (gw) => (
-          <span
-            className={`text-xs font-bold tabular-nums whitespace-nowrap ${
-              gw.dvr_uptime_pct >= 98
-                ? "text-[#00c875]"
-                : gw.dvr_uptime_pct >= 95
-                  ? "text-[#fdab3d]"
-                  : "text-[#e2445c]"
-            }`}
-          >
-            {gw.dvr_uptime_pct.toFixed(1)}%
-          </span>
-        ),
+        cell: (gw) =>
+          gw.dvr_uptime_pct == null ? (
+            <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">-</span>
+          ) : (
+            <span
+              className={`text-xs font-bold tabular-nums whitespace-nowrap ${
+                gw.dvr_uptime_pct >= 98
+                  ? "text-[#00c875]"
+                  : gw.dvr_uptime_pct >= 95
+                    ? "text-[#fdab3d]"
+                    : "text-[#e2445c]"
+              }`}
+            >
+              {gw.dvr_uptime_pct.toFixed(1)}%
+            </span>
+          ),
       },
 
       // --- NETWORK COLUMNS ---
@@ -352,7 +373,7 @@ export default function ReportSLAPage() {
         header: "Status",
         align: "center",
         className: "bg-purple-500/[0.02] dark:bg-purple-500/[0.03] border-r border-purple-100/60 dark:border-purple-950/40",
-        cell: (gw) => renderStatusBadge(gw.network_status),
+        cell: (gw) => renderStatusBadge(gw.network_status, gw.smartbox_status !== "Online"),
       },
       {
         id: "net_uptime",
@@ -586,11 +607,6 @@ export default function ReportSLAPage() {
             value={summary?.total_gateways ?? 0}
             icon={Package}
             color="blue"
-            subtext={
-              summary && (summary.inactive_devices_count ?? 0) > 0
-                ? `Active Managed · ${summary.inactive_devices_count} Inactive`
-                : "Active Managed Devices"
-            }
           />
 
           {/* Row 1 / Card 2: Device Status */}
@@ -716,7 +732,6 @@ export default function ReportSLAPage() {
             value={`${summary ? summary.avg_sla_uptime.toFixed(2) : "100.00"}%`}
             icon={Award}
             color="purple"
-            subtext="Fleet Target: ≥ 98.0%"
           />
 
           {/* Row 2 / Card 6: Failure Rate */}
@@ -725,7 +740,6 @@ export default function ReportSLAPage() {
             value={`${summary ? summary.avg_sla_failure_rate.toFixed(2) : "0.00"}%`}
             icon={AlertTriangle}
             color="rose"
-            subtext="Fleet Downtime Ratio"
           />
 
           {/* Row 2 / Card 7: Incident Count */}
@@ -738,7 +752,6 @@ export default function ReportSLAPage() {
             }
             icon={Bell}
             color="amber"
-            subtext="Recorded Trouble Events"
           />
 
           {/* Row 2 / Card 8: MTTR & MTBF */}
@@ -749,36 +762,26 @@ export default function ReportSLAPage() {
               </span>
               <div className="flex items-center gap-2.5">
                 {/* MTTR Column */}
-                <div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight leading-none tabular-nums">
-                      {summary?.mttr_formatted || "0m"}
-                    </span>
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      MTTR
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium truncate">
-                    Mean Repair
-                  </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight leading-none tabular-nums">
+                    {summary?.mttr_formatted || "0m"}
+                  </span>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    MTTR
+                  </span>
                 </div>
 
                 {/* Vertical Divider */}
-                <div className="w-[1.5px] h-8 bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
+                <div className="w-[1.5px] h-6 bg-slate-300 dark:bg-slate-700 mx-1 shrink-0" />
 
                 {/* MTBF Column */}
-                <div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight leading-none tabular-nums">
-                      {summary?.mtbf_formatted || "0h"}
-                    </span>
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      MTBF
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-medium truncate">
-                    Between Failure
-                  </div>
+                <div className="flex items-baseline gap-1">
+                  <span className="text-xl sm:text-2xl font-black text-indigo-600 dark:text-indigo-400 tracking-tight leading-none tabular-nums">
+                    {summary?.mtbf_formatted || "0h"}
+                  </span>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                    MTBF
+                  </span>
                 </div>
               </div>
             </div>

@@ -133,6 +133,7 @@ export default function ReportDVRPage() {
 
   const handleSelectGateway = (gateway: IDVRReportItem) => {
     setSelectedGatewayId(gateway.id);
+    setSelectedGateways([gateway.id]);
     setTimeout(() => {
       detailRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -249,28 +250,34 @@ export default function ReportDVRPage() {
         header: "Uptime",
         align: "center",
         className: "bg-blue-500/[0.025] dark:bg-blue-500/[0.04]",
-        cell: (gw) => (
-          <span className="font-bold text-[#00c875] whitespace-nowrap">
-            {gw.cpu_dvr_uptime}
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span className="font-bold text-[#00c875] whitespace-nowrap">
+              {gw.cpu_dvr_uptime}
+            </span>
+          ),
       },
       {
         id: "cpu_dvr_offline",
         header: "Downtime",
         align: "center",
         className: "bg-blue-500/[0.025] dark:bg-blue-500/[0.04]",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.cpu_dvr_offline !== "0m" && gw.cpu_dvr_offline !== "0h"
-                ? "text-[#e2445c]"
-                : "text-slate-400"
-            }`}
-          >
-            {gw.cpu_dvr_offline}
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span
+              className={`font-bold whitespace-nowrap ${
+                gw.cpu_dvr_offline !== "0m" && gw.cpu_dvr_offline !== "0h"
+                  ? "text-[#e2445c]"
+                  : "text-slate-400"
+              }`}
+            >
+              {gw.cpu_dvr_offline}
+            </span>
+          ),
       },
       {
         id: "cpu_dvr_success_rate",
@@ -278,11 +285,14 @@ export default function ReportDVRPage() {
         align: "center",
         className:
           "bg-blue-500/[0.025] dark:bg-blue-500/[0.04] border-r-2 border-r-blue-300 dark:border-r-blue-700/80",
-        cell: (gw) => (
-          <span className="text-slate-800 dark:text-slate-200 whitespace-nowrap font-medium">
-            {gw.cpu_dvr_success_rate}%
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" || gw.cpu_dvr_success_rate == null ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span className="text-slate-800 dark:text-slate-200 whitespace-nowrap font-medium">
+              {gw.cpu_dvr_success_rate}%
+            </span>
+          ),
       },
       // Group 2: Recording Status (Apple Amber Group)
       {
@@ -290,28 +300,34 @@ export default function ReportDVRPage() {
         header: "Record",
         align: "center",
         className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
-        cell: (gw) => (
-          <span className="font-bold text-[#00c875] whitespace-nowrap">
-            {gw.rec_uptime}
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span className="font-bold text-[#00c875] whitespace-nowrap">
+              {gw.rec_uptime}
+            </span>
+          ),
       },
       {
         id: "rec_tidak_merekam",
         header: "Not Record",
         align: "center",
         className: "bg-amber-500/[0.025] dark:bg-amber-500/[0.04]",
-        cell: (gw) => (
-          <span
-            className={`font-bold whitespace-nowrap ${
-              gw.rec_tidak_merekam !== "0m" && gw.rec_tidak_merekam !== "0h"
-                ? "text-[#e2445c]"
-                : "text-slate-400"
-            }`}
-          >
-            {gw.rec_tidak_merekam}
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span
+              className={`font-bold whitespace-nowrap ${
+                gw.rec_tidak_merekam !== "0m" && gw.rec_tidak_merekam !== "0h"
+                  ? "text-[#e2445c]"
+                  : "text-slate-400"
+              }`}
+            >
+              {gw.rec_tidak_merekam}
+            </span>
+          ),
       },
       {
         id: "rec_success_rate",
@@ -320,7 +336,10 @@ export default function ReportDVRPage() {
         className:
           "bg-amber-500/[0.025] dark:bg-amber-500/[0.04] border-r-2 border-r-amber-300 dark:border-r-amber-700/80",
         cell: (gw) => {
-          const sr = gw.rec_success_rate ?? 100.0;
+          if (gw.has_dvr === false || gw.dvr_model === "Not Installed" || gw.rec_success_rate == null) {
+            return <span className="text-slate-400 whitespace-nowrap">-</span>;
+          }
+          const sr = gw.rec_success_rate;
           return (
             <span className="text-slate-800 dark:text-slate-200 whitespace-nowrap font-medium">
               {sr}%
@@ -334,22 +353,28 @@ export default function ReportDVRPage() {
         header: "Total",
         align: "center",
         className: "bg-cyan-500/[0.025] dark:bg-cyan-500/[0.04]",
-        cell: (gw) => (
-          <span className="font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-            {gw.kamera_total}
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span className="font-bold text-slate-800 dark:text-slate-200 whitespace-nowrap">
+              {gw.kamera_total}
+            </span>
+          ),
       },
       {
         id: "kamera_online",
         header: "Online",
         align: "center",
         className: "bg-cyan-500/[0.025] dark:bg-cyan-500/[0.04]",
-        cell: (gw) => (
-          <span className="font-bold text-[#00c875] whitespace-nowrap">
-            {gw.kamera_online}
-          </span>
-        ),
+        cell: (gw) =>
+          gw.has_dvr === false || gw.dvr_model === "Not Installed" ? (
+            <span className="text-slate-400 whitespace-nowrap">-</span>
+          ) : (
+            <span className="font-bold text-[#00c875] whitespace-nowrap">
+              {gw.kamera_online}
+            </span>
+          ),
       },
       {
         id: "kamera_offline",
@@ -357,6 +382,9 @@ export default function ReportDVRPage() {
         align: "center",
         className: "bg-cyan-500/[0.025] dark:bg-cyan-500/[0.04]",
         cell: (gw) => {
+          if (gw.has_dvr === false || gw.dvr_model === "Not Installed") {
+            return <span className="text-slate-400 whitespace-nowrap">-</span>;
+          }
           const lossCount =
             gw.kamera_offline !== undefined && gw.kamera_offline !== null
               ? gw.kamera_offline
@@ -379,6 +407,9 @@ export default function ReportDVRPage() {
         className:
           "bg-cyan-500/[0.025] dark:bg-cyan-500/[0.04] border-r-2 border-r-cyan-300 dark:border-r-cyan-700/80",
         cell: (gw) => {
+          if (gw.has_dvr === false || gw.dvr_model === "Not Installed") {
+            return <span className="text-slate-400 whitespace-nowrap">-</span>;
+          }
           const tot = gw.kamera_total || 0;
           const on = gw.kamera_online || 0;
           const sr = tot > 0 ? Number(((on / tot) * 100).toFixed(1)) : 100.0;
@@ -398,6 +429,15 @@ export default function ReportDVRPage() {
         className:
           "bg-purple-500/[0.025] dark:bg-purple-500/[0.04] border-r-2 border-r-purple-300 dark:border-r-purple-700/80",
         cell: (gw) => {
+          if (gw.has_dvr === false || gw.dvr_model === "Not Installed" || gw.sla === null) {
+            return (
+              <div className="flex items-center justify-center">
+                <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full font-semibold text-xs border whitespace-nowrap bg-slate-500/10 text-slate-500 dark:text-slate-400 border-slate-500/20">
+                  Not Installed
+                </span>
+              </div>
+            );
+          }
           const cpuSr = Number(gw.cpu_dvr_success_rate ?? 100);
           const camTotal = gw.kamera_total ?? 0;
           const camOnline = gw.kamera_online ?? 0;
@@ -670,7 +710,12 @@ export default function ReportDVRPage() {
             <DVRReportDetailCard
               gatewayId={selectedGatewayId}
               dateRange={filters.date_range}
-              onClose={() => setSelectedGatewayId(null)}
+              onClose={() => {
+                setSelectedGateways((prev) =>
+                  prev.filter((id) => id !== selectedGatewayId),
+                );
+                setSelectedGatewayId(null);
+              }}
             />
           </div>
         )}

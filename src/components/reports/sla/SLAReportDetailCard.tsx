@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
+import {
+  parseReportDateRangeMonths,
+  extractMonthKeyFromDateStr,
+  matchesEventDateInMonth,
+} from "@/utils/reportMonthRange";
 import {
   Calendar,
   CheckCircle2,
@@ -313,31 +319,49 @@ export function SLAReportDetailCard({
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<any | null>(null);
 
-  const periodInfo = useMemo(
-    () => parseReportPeriod(d?.period || dateRange),
-    [d?.period, dateRange],
-  );
-
   const activeDailyBreakdown = useMemo(() => {
     const raw = (d?.daily_breakdown as any[]) || [];
-    return raw.filter((r) => {
-      const dNum = Number(r.day || 0);
-      return dNum >= 1 && dNum <= periodInfo.effectiveDays;
-    });
-  }, [d?.daily_breakdown, periodInfo.effectiveDays]);
+    return raw.filter((r) => Number(r.observation_min || 0) > 0 || Number(r.day || 0) >= 1);
+  }, [d?.daily_breakdown]);
+
+  const availableMonths = useMemo(
+    () => parseReportDateRangeMonths(dateRange || d?.period, activeDailyBreakdown),
+    [dateRange, d?.period, activeDailyBreakdown],
+  );
+  const [activeMonthIdx, setActiveMonthIdx] = useState(0);
+  useEffect(() => {
+    setActiveMonthIdx(Math.max(0, availableMonths.length - 1));
+    setSelectedDay(null);
+  }, [availableMonths]);
+  const activeMonth = availableMonths[Math.min(activeMonthIdx, Math.max(0, availableMonths.length - 1))] || availableMonths[0];
+
+  const periodInfo = useMemo(() => {
+    const base = parseReportPeriod(d?.period || dateRange);
+    return {
+      ...base,
+      daysInMonth: activeMonth?.daysInMonth ?? base.daysInMonth,
+      todayDay: activeMonth?.todayDay ?? -1,
+    };
+  }, [d?.period, dateRange, activeMonth]);
 
   const breakdownByDay = useMemo(() => {
     const map = new Map<number, any>();
     for (const r of activeDailyBreakdown) {
+      const mKey = extractMonthKeyFromDateStr(r.date);
+      if (activeMonth && mKey && mKey !== activeMonth.key) continue;
       map.set(Number(r.day), r);
     }
     return map;
-  }, [activeDailyBreakdown]);
+  }, [activeDailyBreakdown, activeMonth]);
 
   const filteredBreakdown = useMemo(() => {
-    if (selectedDay === null) return activeDailyBreakdown;
-    return activeDailyBreakdown.filter((r) => Number(r.day) === selectedDay);
-  }, [activeDailyBreakdown, selectedDay]);
+    const inMonth = activeDailyBreakdown.filter((r) => {
+      const mKey = extractMonthKeyFromDateStr(r.date);
+      return !activeMonth || !mKey || mKey === activeMonth.key;
+    });
+    if (selectedDay === null) return inMonth;
+    return inMonth.filter((r) => Number(r.day) === selectedDay);
+  }, [activeDailyBreakdown, activeMonth, selectedDay]);
 
   const eventsByPillar = useMemo(() => {
     const all = (d?.trouble_events as any[]) || [];
@@ -351,12 +375,13 @@ export function SLAReportDetailCard({
   const filteredEvents = useMemo(() => {
     const list = eventsByPillar[activeTab] || [];
     if (selectedDay === null) return list;
-    const dayStr = String(selectedDay).padStart(2, "0");
     return list.filter((ev) => {
       const ds = ev.date_str || (ev.start_time || "").slice(0, 10);
-      return ds.endsWith(`-${dayStr}`);
+      return activeMonth
+        ? matchesEventDateInMonth(ds, selectedDay, activeMonth)
+        : ds.endsWith(`-${String(selectedDay).padStart(2, "0")}`);
     });
-  }, [eventsByPillar, activeTab, selectedDay]);
+  }, [eventsByPillar, activeTab, selectedDay, activeMonth]);
 
   const getRowMetrics = (row: any, tab: PillarTab) => {
     if (tab === "device") {
@@ -532,14 +557,28 @@ export function SLAReportDetailCard({
               <div className="text-xs font-semibold mt-0.5 flex items-center gap-1.5">
                 {!d.dvr_status || d.dvr_status === "-" ? (
                   <span className="text-slate-400 dark:text-slate-500">—</span>
+                ) : d.dvr_status === "Not Installed" ? (
+                  <span className="text-slate-500 dark:text-slate-400">Not Installed</span>
                 ) : (
                   <>
                     <span
                       className={`size-1.5 rounded-full ${
-                        d.dvr_status === "Connected" || d.dvr_status === "Online" ? "bg-[#00c875]" : "bg-[#e2445c]"
+                        d.smartbox_status !== "Online"
+                          ? "bg-slate-400 dark:bg-slate-500"
+                          : d.dvr_status === "Connected" || d.dvr_status === "Online"
+                            ? "bg-[#00c875]"
+                            : "bg-[#e2445c]"
                       }`}
                     />
-                    <span className={d.dvr_status === "Connected" || d.dvr_status === "Online" ? "text-[#00c875]" : "text-[#e2445c]"}>
+                    <span
+                      className={
+                        d.smartbox_status !== "Online"
+                          ? "text-slate-500 dark:text-slate-400"
+                          : d.dvr_status === "Connected" || d.dvr_status === "Online"
+                            ? "text-[#00c875]"
+                            : "text-[#e2445c]"
+                      }
+                    >
                       {d.dvr_status}
                     </span>
                   </>
@@ -557,10 +596,22 @@ export function SLAReportDetailCard({
                   <>
                     <span
                       className={`size-1.5 rounded-full ${
-                        d.network_status === "Connected" || d.network_status === "Online" ? "bg-[#00c875]" : "bg-[#e2445c]"
+                        d.smartbox_status !== "Online"
+                          ? "bg-slate-400 dark:bg-slate-500"
+                          : d.network_status === "Connected" || d.network_status === "Online"
+                            ? "bg-[#00c875]"
+                            : "bg-[#e2445c]"
                       }`}
                     />
-                    <span className={d.network_status === "Connected" || d.network_status === "Online" ? "text-[#00c875]" : "text-[#e2445c]"}>
+                    <span
+                      className={
+                        d.smartbox_status !== "Online"
+                          ? "text-slate-500 dark:text-slate-400"
+                          : d.network_status === "Connected" || d.network_status === "Online"
+                            ? "text-[#00c875]"
+                            : "text-[#e2445c]"
+                      }
+                    >
                       {d.network_status}
                     </span>
                   </>
@@ -690,7 +741,7 @@ export function SLAReportDetailCard({
                 label: "DVR",
                 icon: Video,
                 iconCls: "text-emerald-500",
-                pct: Number(d.dvr_uptime_pct ?? 0),
+                pct: d.dvr_uptime_pct == null ? null : Number(d.dvr_uptime_pct),
                 up: d.dvr_uptime_duration || "0m",
                 down: d.dvr_offline_duration || "0m",
               },
@@ -725,21 +776,29 @@ export function SLAReportDetailCard({
                     <IconComp className={`size-3.5 ${p.iconCls}`} />
                   </div>
                   <div
-                    className={`text-lg font-extrabold tracking-tight tabular-nums mt-1.5 ${getSlaTextColor(p.pct)}`}
+                    className={`text-lg font-extrabold tracking-tight tabular-nums mt-1.5 ${
+                      p.pct == null ? "text-slate-400 dark:text-slate-500" : getSlaTextColor(p.pct)
+                    }`}
                   >
-                    {p.pct.toFixed(1)}%
+                    {p.pct == null ? "Not Installed" : `${p.pct.toFixed(1)}%`}
                   </div>
                   <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums">
-                    <span className="text-[#00c875] font-semibold">Up {p.up}</span>
-                    <span
-                      className={
-                        p.down !== "0m" && p.down !== "0h"
-                          ? "text-[#e2445c] font-semibold"
-                          : "text-slate-400"
-                      }
-                    >
-                      Down {p.down}
-                    </span>
+                    {p.pct == null ? (
+                      <span className="text-slate-400 dark:text-slate-500">Excluded from SLA</span>
+                    ) : (
+                      <>
+                        <span className="text-[#00c875] font-semibold">Up {p.up}</span>
+                        <span
+                          className={
+                            p.down !== "0m" && p.down !== "0h"
+                              ? "text-[#e2445c] font-semibold"
+                              : "text-slate-400"
+                          }
+                        >
+                          Down {p.down}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </button>
               );
@@ -794,16 +853,23 @@ export function SLAReportDetailCard({
 
         {/* Full-Width Daily Uptime & Downtime Bar Chart */}
         <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-2 mb-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-900 dark:text-white">
                 Daily Uptime &amp; Downtime: {pillarLabel}
               </span>
-              <span className="text-[11px] text-slate-400">
-                ({effectivePeriodStr})
-              </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex items-center sm:justify-center">
+              <MonthSwitcher
+                months={availableMonths}
+                activeIndex={activeMonthIdx}
+                onChange={(idx) => {
+                  setActiveMonthIdx(idx);
+                  setSelectedDay(null);
+                }}
+              />
+            </div>
+            <div className="flex items-center sm:justify-end gap-3 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-[#00c875]" />
                 Uptime

@@ -511,6 +511,10 @@ export interface IDVRGatewayItem {
   kamera_offline: number | string;
   recording_status: string;
   storage_usage_percent: number | string | null;
+  last_cpu_dvr?: string | null;
+  last_kamera_online?: number | null;
+  last_recording_status?: string | null;
+  last_storage_usage_percent?: number | null;
   dvr_health: string;
   last_update: string;
   reason?: string;
@@ -860,6 +864,10 @@ export interface IDailySlaRecord {
   rec_status_sla?: string;
   rec_channels?: string;
   rec_condition?: string;
+  per_camera_recording?: Record<
+    string,
+    { up_min: number; down_min: number; sr: number; status: string }
+  >;
 }
 
 export interface IDailySlaSummary {
@@ -970,20 +978,22 @@ export interface IDVRReportItem {
   location: string;
   customer?: string;
   type: string;
+  has_dvr?: boolean;
   dvr_model: string;
   cpu_dvr_uptime: string;
   cpu_dvr_offline: string;
-  cpu_dvr_success_rate: number;
+  cpu_dvr_success_rate: number | null;
   cpu_dvr_avg_resp_ms: number;
   kamera_total: number;
   kamera_online: number;
   kamera_no_video: number;
   kamera_offline: number;
+  kamera_success_rate?: number | null;
   rec_uptime: string;
   rec_tidak_merekam: string;
   rec_error: string;
-  rec_success_rate?: number;
-  sla?: number;
+  rec_success_rate?: number | null;
+  sla?: number | null;
   storage_kapasitas: string;
   storage_terpakai_pct: number | null;
   storage_rata_rata: string;
@@ -1152,8 +1162,9 @@ export interface IDVRReportGatewayDetail {
   status: string;
   location: string;
   customer?: string;
+  has_dvr?: boolean;
   cpu_dvr_status?: string;
-  sla?: number;
+  sla?: number | null;
   is_last_known?: boolean;
   last_connected_at?: string;
   type: string;
@@ -1175,6 +1186,8 @@ export interface IDVRReportGatewayDetail {
   rec_tidak_merekam_pct: string;
   rec_error: string;
   rec_error_pct: string;
+  camera_offline?: string;
+  camera_offline_pct?: string;
   storage_used_pct: number | null;
   kamera_total: number;
   kamera_online: number;
@@ -2097,6 +2110,8 @@ export interface IDVRGatewayDetailData {
   model: string;
   dvr_model: string;
   has_dvr?: boolean;
+  is_last_known?: boolean;
+  last_connected_at?: string | null;
   ip_address: string;
   vpn_ip?: string | null;
   last_update: string;
@@ -2265,7 +2280,7 @@ export interface ISLAReportItem {
 
   // DVR
   dvr_status: string;
-  dvr_uptime_pct: number;
+  dvr_uptime_pct: number | null;
   dvr_uptime_duration?: string;
 
   // Network
@@ -2444,7 +2459,7 @@ export interface ISLAReportGatewayDetail {
   smartbox_uptime_duration: string;
   smartbox_offline_duration: string;
   dvr_status: string;
-  dvr_uptime_pct: number;
+  dvr_uptime_pct: number | null;
   dvr_uptime_duration: string;
   dvr_offline_duration: string;
   network_status: string;

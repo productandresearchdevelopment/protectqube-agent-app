@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
+import {
+  parseReportDateRangeMonths,
+  extractMonthKeyFromDateStr,
+  matchesEventDateInMonth,
+} from "@/utils/reportMonthRange";
 import {
   Calendar,
   CheckCircle2,
@@ -754,41 +760,60 @@ export function HealthReportDetailCard({
   const [expandedMetric, setExpandedMetric] = useState<TrendMetricKey | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
-  const periodInfo = useMemo(
-    () => parseReportPeriod(d?.period || dateRange),
-    [d?.period, dateRange],
-  );
-
   const activeDailyBreakdown = useMemo(() => {
     const raw = (d?.daily_breakdown as any[]) || [];
-    return raw.filter((r) => {
-      const dNum = Number(r.day || 0);
-      return dNum >= 1 && dNum <= periodInfo.effectiveDays;
-    });
-  }, [d?.daily_breakdown, periodInfo.effectiveDays]);
+    return raw.filter((r) => Number(r.observation_min || 0) > 0 || Number(r.day || 0) >= 1);
+  }, [d?.daily_breakdown]);
+
+  const availableMonths = useMemo(
+    () => parseReportDateRangeMonths(dateRange || d?.period, activeDailyBreakdown),
+    [dateRange, d?.period, activeDailyBreakdown],
+  );
+  const [activeMonthIdx, setActiveMonthIdx] = useState(0);
+  useEffect(() => {
+    setActiveMonthIdx(Math.max(0, availableMonths.length - 1));
+    setSelectedDay(null);
+  }, [availableMonths]);
+  const activeMonth = availableMonths[Math.min(activeMonthIdx, Math.max(0, availableMonths.length - 1))] || availableMonths[0];
+
+  const periodInfo = useMemo(() => {
+    const base = parseReportPeriod(d?.period || dateRange);
+    return {
+      ...base,
+      daysInMonth: activeMonth?.daysInMonth ?? base.daysInMonth,
+      todayDay: activeMonth?.todayDay ?? -1,
+    };
+  }, [d?.period, dateRange, activeMonth]);
 
   const breakdownByDay = useMemo(() => {
     const map = new Map<number, any>();
     for (const r of activeDailyBreakdown) {
+      const mKey = extractMonthKeyFromDateStr(r.date);
+      if (activeMonth && mKey && mKey !== activeMonth.key) continue;
       map.set(Number(r.day), r);
     }
     return map;
-  }, [activeDailyBreakdown]);
+  }, [activeDailyBreakdown, activeMonth]);
 
   const filteredBreakdown = useMemo(() => {
-    if (selectedDay === null) return activeDailyBreakdown;
-    return activeDailyBreakdown.filter((r) => Number(r.day) === selectedDay);
-  }, [activeDailyBreakdown, selectedDay]);
+    const inMonth = activeDailyBreakdown.filter((r) => {
+      const mKey = extractMonthKeyFromDateStr(r.date);
+      return !activeMonth || !mKey || mKey === activeMonth.key;
+    });
+    if (selectedDay === null) return inMonth;
+    return inMonth.filter((r) => Number(r.day) === selectedDay);
+  }, [activeDailyBreakdown, activeMonth, selectedDay]);
 
   const filteredEvents = useMemo(() => {
     const all = d?.events || [];
     if (selectedDay === null) return all;
-    const dayStr = String(selectedDay).padStart(2, "0");
     return all.filter((ev) => {
       const ds = ev.date_str || (ev.start_time || "").slice(0, 10);
-      return ds.endsWith(`-${dayStr}`);
+      return activeMonth
+        ? matchesEventDateInMonth(ds, selectedDay, activeMonth)
+        : ds.endsWith(`-${String(selectedDay).padStart(2, "0")}`);
     });
-  }, [d?.events, selectedDay]);
+  }, [d?.events, selectedDay, activeMonth]);
 
   const { cpuSeries, ramSeries, sdSeries, tempSeries } = useMemo(() => {
     const build = (pts?: any[]) => {
@@ -1207,16 +1232,23 @@ export function HealthReportDetailCard({
       <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-slate-50/40 dark:bg-[#091122] p-3.5 sm:p-4 space-y-4">
         {/* Full-Width Daily Uptime & Downtime Bar Chart */}
         <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-2 mb-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-900 dark:text-white">
                 Daily Uptime &amp; Downtime: Device System
               </span>
-              <span className="text-[11px] text-slate-400">
-                ({effectivePeriodStr})
-              </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex items-center sm:justify-center">
+              <MonthSwitcher
+                months={availableMonths}
+                activeIndex={activeMonthIdx}
+                onChange={(idx) => {
+                  setActiveMonthIdx(idx);
+                  setSelectedDay(null);
+                }}
+              />
+            </div>
+            <div className="flex items-center sm:justify-end gap-3 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-[#00c875]" />
                 Uptime

@@ -1,6 +1,11 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
+import {
+  parseReportDateRangeMonths,
+  extractMonthKeyFromDateStr,
+} from "@/utils/reportMonthRange";
 import {
   FileSpreadsheet,
   Calendar,
@@ -643,18 +648,57 @@ export const CellularReportDetailCard: React.FC<
     isFuture?: boolean;
   } | null>(null);
 
-  const periodInfo = useMemo(() => {
-    return parseReportPeriod(data?.period || dateRange);
-  }, [data?.period, dateRange]);
+  const availableMonths = useMemo(
+    () => parseReportDateRangeMonths(dateRange || data?.period, data?.daily_breakdown),
+    [dateRange, data?.period, data?.daily_breakdown],
+  );
+  const [activeMonthIdx, setActiveMonthIdx] = useState(0);
+  useEffect(() => {
+    setActiveMonthIdx(Math.max(0, availableMonths.length - 1));
+    setSelectedBarDay(null);
+    setSelectedEventDate("ALL");
+  }, [availableMonths]);
+  const activeMonth = availableMonths[Math.min(activeMonthIdx, Math.max(0, availableMonths.length - 1))] || availableMonths[0];
 
-  // Actual first active day of this gateway (never calculate or show fake days before device existed)
+  const monthBreakdown = useMemo(() => {
+    const raw = data?.daily_breakdown || [];
+    if (!activeMonth) return raw;
+    return raw.filter((r) => {
+      const mKey = extractMonthKeyFromDateStr(r.date);
+      return !mKey || mKey === activeMonth.key;
+    });
+  }, [data?.daily_breakdown, activeMonth]);
+
+  const periodInfo = useMemo(() => {
+    const base = parseReportPeriod(data?.period || dateRange);
+    if (!activeMonth) return base;
+    const isCurrentMonth = activeMonth.todayDay !== null;
+    const endDay = monthBreakdown.length > 0
+      ? Math.max(...monthBreakdown.map((r) => Number(r.day || 0)))
+      : (isCurrentMonth && activeMonth.todayDay ? activeMonth.todayDay : activeMonth.daysInMonth);
+    const startDay = monthBreakdown.length > 0
+      ? Math.min(...monthBreakdown.map((r) => Number(r.day || 1)))
+      : 1;
+    return {
+      ...base,
+      daysInMonth: activeMonth.daysInMonth,
+      monthStr: activeMonth.monthShort,
+      yearStr: String(activeMonth.year),
+      todayDay: activeMonth.todayDay,
+      isCurrentMonth,
+      startDay,
+      endDay,
+      effectiveDays: Math.max(endDay, 1),
+    };
+  }, [data?.period, dateRange, activeMonth, monthBreakdown]);
+
+  // Actual first active day of this gateway in the currently viewed month
   const minActiveDay = useMemo(() => {
-    const rawBreakdown = data?.daily_breakdown || [];
-    if (rawBreakdown.length > 0) {
-      return Math.max(periodInfo.startDay, rawBreakdown[0].day);
+    if (monthBreakdown.length > 0) {
+      return Math.max(periodInfo.startDay, monthBreakdown[0].day);
     }
     return periodInfo.startDay;
-  }, [data?.daily_breakdown, periodInfo.startDay]);
+  }, [monthBreakdown, periodInfo.startDay]);
 
   // Synchronized date selection handler across Timeline, Rincian SLA, and Incident History
   const handleSelectDay = (day: number | null, dateKey?: string) => {
@@ -696,7 +740,7 @@ export const CellularReportDetailCard: React.FC<
       periodInfo;
     const minDay = minActiveDay;
     const maxDay = periodInfo.endDay;
-    const breakdown = data?.daily_breakdown || [];
+    const breakdown = monthBreakdown;
 
     const totalDays = Math.max(daysInMonth, maxDay);
     const list = [];
@@ -1675,7 +1719,7 @@ export const CellularReportDetailCard: React.FC<
         <div className="p-4 space-y-4">
           {/* Full-Width Daily Uptime & Downtime Card (compact sleek proportions matching Report DVR) */}
           <div className="bg-white dark:bg-[#0b1325] border border-slate-200/80 dark:border-slate-800/80 rounded-xl p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-2 mb-3">
               <div className="flex items-baseline gap-2">
                 <h4 className="text-xs font-bold text-slate-900 dark:text-white">
                   Daily Uptime &amp; Downtime:{" "}
@@ -1683,12 +1727,21 @@ export const CellularReportDetailCard: React.FC<
                     ? "CPU – Modem"
                     : "Cellular Connection"}
                 </h4>
-                <span className="text-[11px] text-slate-400">
-                  ({periodInfo.effectivePeriodStr})
-                </span>
               </div>
 
-              <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="flex items-center sm:justify-center">
+                <MonthSwitcher
+                  months={availableMonths}
+                  activeIndex={activeMonthIdx}
+                  onChange={(idx) => {
+                    setActiveMonthIdx(idx);
+                    setSelectedBarDay(null);
+                    setSelectedEventDate("ALL");
+                  }}
+                />
+              </div>
+
+              <div className="flex items-center sm:justify-end gap-3 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="size-2 rounded-full bg-[#00c875]" />
                   Uptime

@@ -1,6 +1,12 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
+import {
+  parseReportDateRangeMonths,
+  extractMonthKeyFromDateStr,
+  matchesEventDateInMonth,
+} from "@/utils/reportMonthRange";
 import {
   Calendar,
   Cpu,
@@ -64,8 +70,8 @@ const standardizeDvrIncident = (ev: IDVRTroubleEventItem) => {
   if (isCpuDvr) {
     return {
       scope: "CPU – DVR",
-      title: "CPU to NVR Disconnected",
-      subtitle: "LAN / ISAPI communication between SmartBox and NVR lost",
+      title: "CPU to DVR Disconnected",
+      subtitle: "LAN / ISAPI communication between SmartBox and DVR lost",
     };
   }
   const camMatch = raw.match(/\b(?:camera|kamera|ch)\s*#?\s*0*(\d+)\b/i);
@@ -75,14 +81,14 @@ const standardizeDvrIncident = (ev: IDVRTroubleEventItem) => {
     return {
       scope: "Recording & Cameras",
       title: `${camPrefix}Camera Signal Loss`,
-      subtitle: "Camera channel reported No Video / Offline on NVR",
+      subtitle: "Camera channel reported No Video / Offline on DVR",
     };
   }
   if (low.includes("stalled") || low.includes("macet") || low.includes("not_record") || low.includes("recording stopped") || low.includes("tidak merekam")) {
     return {
       scope: "Recording & Cameras",
       title: `${camPrefix}Video Recording Stopped`,
-      subtitle: "CCTV stream stopped writing to NVR hard drive",
+      subtitle: "CCTV stream stopped writing to DVR hard drive",
     };
   }
   const cleaned = raw
@@ -92,7 +98,7 @@ const standardizeDvrIncident = (ev: IDVRTroubleEventItem) => {
   return {
     scope: isCpuDvr ? "CPU – DVR" : "Recording & Cameras",
     title: cleaned || "DVR Disturbance",
-    subtitle: "Detected during NVR telemetry monitoring",
+    subtitle: "Detected during DVR telemetry monitoring",
   };
 };
 
@@ -259,7 +265,7 @@ function DVRIncidentDetailModal({
             </div>
             <div className="rounded-xl bg-[#0b1220] border border-slate-800 p-3 max-h-48 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1.5">
               {isLoading ? (
-                <div className="text-slate-400">Loading NVR system logs...</div>
+                <div className="text-slate-400">Loading DVR system logs...</div>
               ) : evidence?.system_logs && evidence.system_logs.length > 0 ? (
                 evidence.system_logs.map((lg, i) => (
                   <div
@@ -275,7 +281,7 @@ function DVRIncidentDetailModal({
                 ))
               ) : (
                 <div className="text-slate-400">
-                  {event.cause || event.description || "No raw NVR log lines captured in this window."}
+                  {event.cause || event.description || "No raw DVR log lines captured in this window."}
                 </div>
               )}
             </div>
@@ -317,28 +323,41 @@ export function DVRReportDetailCard({
     }
   };
 
-  const periodInfo = useMemo(() => {
-    const parsed = parseReportPeriod(dateRange || data?.period);
-    const now = new Date();
-    return {
-      ...parsed,
-      todayDay: parsed.isCurrentMonth ? now.getDate() : -1,
-    };
-  }, [dateRange, data?.period]);
-
   const activeDailyBreakdown = useMemo(() => {
     return (data?.daily_breakdown || []).filter(
       (r) => Number(r.observation_min || 0) > 0,
     );
   }, [data?.daily_breakdown]);
 
+  const availableMonths = useMemo(
+    () => parseReportDateRangeMonths(dateRange || data?.period, activeDailyBreakdown),
+    [dateRange, data?.period, activeDailyBreakdown],
+  );
+  const [activeMonthIdx, setActiveMonthIdx] = useState(0);
+  useEffect(() => {
+    setActiveMonthIdx(Math.max(0, availableMonths.length - 1));
+    setSelectedDay(null);
+  }, [availableMonths]);
+  const activeMonth = availableMonths[Math.min(activeMonthIdx, Math.max(0, availableMonths.length - 1))] || availableMonths[0];
+
+  const periodInfo = useMemo(() => {
+    const parsed = parseReportPeriod(dateRange || data?.period);
+    return {
+      ...parsed,
+      daysInMonth: activeMonth?.daysInMonth ?? parsed.daysInMonth,
+      todayDay: activeMonth?.todayDay ?? -1,
+    };
+  }, [dateRange, data?.period, activeMonth]);
+
   const breakdownByDay = useMemo(() => {
     const map = new Map<number, (typeof activeDailyBreakdown)[number]>();
     for (const row of activeDailyBreakdown) {
+      const mKey = extractMonthKeyFromDateStr(row.date);
+      if (activeMonth && mKey && mKey !== activeMonth.key) continue;
       if (row.day != null) map.set(Number(row.day), row);
     }
     return map;
-  }, [activeDailyBreakdown]);
+  }, [activeDailyBreakdown, activeMonth]);
 
   const effectivePeriodStr = useMemo(() => {
     if (activeDailyBreakdown.length >= 2) {
@@ -386,12 +405,13 @@ export function DVRReportDetailCard({
   const visibleEvents = useMemo(() => {
     const base = activeTab === "cpu_dvr" ? cpuDvrEvents : recEvents;
     if (selectedDay === null) return base;
-    const dd = String(selectedDay).padStart(2, "0");
     return base.filter((ev) => {
       const ds = String(ev.date_str || ev.start_time || "");
-      return ds.slice(8, 10) === dd;
+      return activeMonth
+        ? matchesEventDateInMonth(ds, selectedDay, activeMonth)
+        : ds.slice(8, 10) === String(selectedDay).padStart(2, "0");
     });
-  }, [activeTab, cpuDvrEvents, recEvents, selectedDay]);
+  }, [activeTab, cpuDvrEvents, recEvents, selectedDay, activeMonth]);
 
   // Build expandable per-day Daily Recording Status Record (date -> camera channels)
   const dailyRecordingGroups = useMemo(() => {
@@ -407,10 +427,15 @@ export function DVRReportDetailCard({
             recording_status: idx < (data?.kamera_online || 0) ? "RECORD" : "NOT_RECORD",
           }));
 
+    const monthRows = activeDailyBreakdown.filter((r) => {
+      const mKey = extractMonthKeyFromDateStr(r.date);
+      return !activeMonth || !mKey || mKey === activeMonth.key;
+    });
+
     const targetRows =
       selectedDay !== null
-        ? activeDailyBreakdown.filter((r) => r.day === selectedDay)
-        : activeDailyBreakdown;
+        ? monthRows.filter((r) => r.day === selectedDay)
+        : monthRows;
 
     return targetRows.map((row) => {
       const isToday = row.day === periodInfo.todayDay;
@@ -425,8 +450,11 @@ export function DVRReportDetailCard({
       const dayCpuDvrDown = Number(row.cpu_dvr_downtime_min ?? 0);
       const isDayHealthy = recDown <= 0;
       const isDayFullyDown = recUp <= 0 && dayObs > 0;
+      const perCamMap = row.per_camera_recording;
 
       const cams = baseCams.map((c: any, idx: number) => {
+        const chKey = String(c.channel || c.id || idx + 1);
+        const realCam = perCamMap ? perCamMap[chKey] : undefined;
         const isCamOnline = Boolean(c.is_online);
         const camIsRec =
           String(c.recording_status || "").toUpperCase() === "RECORD";
@@ -441,7 +469,22 @@ export function DVRReportDetailCard({
         let status: "RECORD" | "PARTIAL" | "STOPPED" | "NO VIDEO" | "NOT RECORD" =
           "RECORD";
 
-        if (isDayFullyDown) {
+        if (realCam) {
+          // Authoritative per-camera historical recording metrics from backend telemetry
+          upM = Number(realCam.up_min ?? 0);
+          dnM = Number(realCam.down_min ?? 0);
+          sr = Number(realCam.sr ?? 0);
+          const rawSt = String(realCam.status || "RECORD").toUpperCase();
+          if (rawSt === "NO VIDEO") status = "NO VIDEO";
+          else if (rawSt === "NOT RECORD") status = "NOT RECORD";
+          else if (rawSt === "PARTIAL") status = "PARTIAL";
+          else status = "RECORD";
+          if (isToday && !isCamOnline) {
+            status = "NO VIDEO";
+          } else if (isToday && !camIsRec && status === "RECORD") {
+            status = "STOPPED";
+          }
+        } else if (isDayFullyDown) {
           upM = 0;
           dnM = dayObs;
           sr = 0;
@@ -567,10 +610,11 @@ export function DVRReportDetailCard({
   const d = data;
   const isWhite = (d.type || "").toLowerCase().includes("putih") || (d.type || "").toLowerCase().includes("white");
   const isOnline = String(d.status || "").toLowerCase() === "online";
-  const cpuDvrConnected = String(d.cpu_dvr_status || "Connected").toLowerCase() === "connected";
+  const isNotInstalled = d.has_dvr === false || d.dvr_model === "Not Installed";
+  const cpuDvrConnected = !isNotInstalled && String(d.cpu_dvr_status || "Connected").toLowerCase() === "connected";
 
-  const cpuPctNum = parseFloat(String(d.cpu_dvr_uptime_pct || "100").replace("%", "")) || 0;
-  const recPctNum = parseFloat(String(d.rec_uptime_pct || "100").replace("%", "")) || 0;
+  const cpuPctNum = isNotInstalled ? 0 : (parseFloat(String(d.cpu_dvr_uptime_pct || "100").replace("%", "")) || 0);
+  const recPctNum = isNotInstalled ? 0 : (parseFloat(String(d.rec_uptime_pct || "100").replace("%", "")) || 0);
 
   const camTot = d.kamera_total ?? 0;
   const camOn = d.kamera_online ?? 0;
@@ -601,6 +645,11 @@ export function DVRReportDetailCard({
             />
             {d.status}
           </span>
+          {isNotInstalled && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-500/15 text-slate-500 dark:text-slate-400 shrink-0">
+              DVR Not Installed
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -663,7 +712,7 @@ export function DVRReportDetailCard({
             </div>
             <div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                DVR / NVR
+                DVR Model
               </div>
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 truncate" title={d.dvr_model || "-"}>
                 {d.dvr_model || "-"}
@@ -736,7 +785,7 @@ export function DVRReportDetailCard({
                       CPU &ndash; DVR
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Device to NVR Link
+                      Device to DVR Link
                     </div>
                   </div>
                 </div>
@@ -775,7 +824,7 @@ export function DVRReportDetailCard({
               </div>
             </div>
 
-            {/* Hero 2: CCTV Recording */}
+            {/* Hero 2: DVR Recording */}
             <div
               onClick={() => setActiveTab("recording")}
               className={`rounded-xl border p-4 transition-all cursor-pointer ${
@@ -791,7 +840,7 @@ export function DVRReportDetailCard({
                   </div>
                   <div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      CCTV Recording
+                      DVR Recording
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
                       Video Write &amp; Channels
@@ -958,17 +1007,24 @@ export function DVRReportDetailCard({
 
         {/* Full-Width Daily Uptime & Downtime Bar Chart */}
         <div className="rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 items-center gap-2 mb-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-900 dark:text-white">
                 Daily Uptime &amp; Downtime:{" "}
-                {activeTab === "cpu_dvr" ? "CPU – DVR" : "CCTV Recording"}
-              </span>
-              <span className="text-[11px] text-slate-400">
-                ({data.period || dateRange})
+                {activeTab === "cpu_dvr" ? "CPU – DVR" : "DVR Recording"}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="flex items-center sm:justify-center">
+              <MonthSwitcher
+                months={availableMonths}
+                activeIndex={activeMonthIdx}
+                onChange={(idx) => {
+                  setActiveMonthIdx(idx);
+                  setSelectedDay(null);
+                }}
+              />
+            </div>
+            <div className="flex items-center sm:justify-end gap-3 text-[11px] text-slate-500 dark:text-slate-400">
               <span className="inline-flex items-center gap-1.5">
                 <span className="size-2 rounded-full bg-[#00c875]" />
                 Uptime
@@ -1243,7 +1299,7 @@ export function DVRReportDetailCard({
           <div className="lg:col-span-6 rounded-xl border border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#0b1325] overflow-hidden flex flex-col">
             <div className="flex items-center justify-between px-4 py-2.5 min-h-[36px] border-b border-slate-100 dark:border-slate-800/80">
               <span className="text-xs font-bold text-slate-900 dark:text-white">
-                Daily Breakdown: {activeTab === "cpu_dvr" ? "CPU – DVR" : "CCTV Recording"}
+                Daily Breakdown: {activeTab === "cpu_dvr" ? "CPU – DVR" : "DVR Recording"}
               </span>
               <span className="text-[11px] text-slate-400 font-medium">
                 Target SLA: 98.0%
@@ -1413,7 +1469,7 @@ export function DVRReportDetailCard({
                         Caused by CPU &ndash; DVR Link Loss
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5 max-w-xs">
-                        No standalone recording alerts. Recording downtime ({d.rec_tidak_merekam}) occurred while the NVR link was disconnected.
+                        No standalone recording alerts. Recording downtime ({d.rec_tidak_merekam}) occurred while the DVR link was disconnected.
                       </div>
                     </>
                   ) : (

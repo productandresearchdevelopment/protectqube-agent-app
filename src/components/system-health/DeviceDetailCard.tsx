@@ -690,7 +690,7 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
                               <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
                                 {ev.title}
                               </div>
-                              {isActiveEvt && (
+                              {isActiveEvt ? (
                                 <span
                                   className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                                     isErr
@@ -700,10 +700,28 @@ export const DeviceDetailCard: React.FC<DeviceDetailCardProps> = ({
                                 >
                                   Active
                                 </span>
+                              ) : (
+                                <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200 dark:border-emerald-500/30">
+                                  Resolved
+                                </span>
                               )}
                             </div>
                             <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1 font-mono flex-wrap">
-                              <span>{ev.time}</span>
+                              <span>
+                                {(() => {
+                                  const rawEnd = (ev as { end_time?: string | null }).end_time;
+                                  if (isActiveEvt) return `${ev.time} – Present`;
+                                  if (rawEnd && rawEnd !== "-" && rawEnd.toLowerCase() !== "present" && rawEnd.toLowerCase() !== "ongoing") {
+                                    const sameDay =
+                                      ev.time &&
+                                      ev.time.length >= 10 &&
+                                      rawEnd.length >= 16 &&
+                                      rawEnd.slice(0, 10) === ev.time.slice(0, 10);
+                                    return `${ev.time} – ${sameDay ? rawEnd.slice(11) : rawEnd}`;
+                                  }
+                                  return ev.time;
+                                })()}
+                              </span>
                               {ev.duration && (
                                 <>
                                   <span>•</span>

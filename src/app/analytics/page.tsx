@@ -78,9 +78,9 @@ export default function AnalyticsPage() {
   const [mainTab, setMainTab] = useState<"aiops" | "sla">("aiops");
   const [selectedClient, setSelectedClient] = useState<string>("all");
 
-  // SLA & Uptime Header Filter State
-  const [slaPreset, setSlaPreset] = useState<"7d" | "14d" | "30d" | "mtd" | "custom">("14d");
-  const [slaStartDate, setSlaStartDate] = useState<string>(() => getWibDateStr(-13));
+  // SLA & Uptime Header Filter State (default MTD to align 100% with Report SLA)
+  const [slaPreset, setSlaPreset] = useState<"7d" | "14d" | "30d" | "mtd" | "custom">("mtd");
+  const [slaStartDate, setSlaStartDate] = useState<string>(() => getMtdStartStr());
   const [slaEndDate, setSlaEndDate] = useState<string>(() => getWibDateStr(0));
 
   const handleSlaPresetChange = (val: "7d" | "14d" | "30d" | "mtd" | "custom") => {

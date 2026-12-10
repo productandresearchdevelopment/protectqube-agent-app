@@ -353,7 +353,9 @@ export function DataTable<T extends Record<string, any>>({
                     className={`transition-colors ${
                       isActiveForDetail
                         ? "bg-blue-500/10 dark:bg-blue-500/15 border-l-4 border-l-[#0073ea] font-medium"
-                        : "hover:bg-blue-50/40 dark:hover:bg-slate-800/50"
+                        : isSelected
+                          ? "bg-blue-500/10 dark:bg-blue-500/15 border-l-4 border-l-[#0073ea]/70"
+                          : "hover:bg-blue-50/40 dark:hover:bg-slate-800/50"
                     } ${onRowClick ? "cursor-pointer" : ""}`}
                   >
                     {/* Selection Checkbox Cell */}

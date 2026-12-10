@@ -192,10 +192,13 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
   const isDvrInstalled = d.has_dvr !== false && d.dvr_model !== "Not Installed";
   const dvrConnected =
     isDvrInstalled && d.cpu_dvr?.status === "Connected";
+  const isDvrDisconnected = isOnline && isDvrInstalled && !dvrConnected;
+  const isDvrMuted = isOffline || isDvrDisconnected;
+  const hasLastKnownDvr = Boolean(d.is_last_known || d.last_connected_at);
   const camTotal = d.camera_status?.total ?? d.cameras?.length ?? 0;
   const camOnline = d.camera_status?.online ?? 0;
   const camOffline = Math.max(0, camTotal - camOnline);
-  const camTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled
+  const camTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled || isDvrMuted
     ? "neutral"
     : camTotal === 0
       ? "neutral"
@@ -207,11 +210,11 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
 
   const recStatus = d.recording_storage?.status || "Not Recording";
   const isRecActive =
-    dvrConnected &&
+    (dvrConnected || hasLastKnownDvr) &&
     recStatus.toLowerCase().includes("recording") &&
     !recStatus.toLowerCase().includes("not") &&
     !recStatus.includes("0/");
-  const recTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled
+  const recTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled || isDvrMuted
     ? "neutral"
     : isRecActive
       ? "ok"
@@ -233,7 +236,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
     hddHealthLow.includes("no storage") ||
     hddHealthLow.includes("unformatted");
   // NVR 24/7 loop overwrite normally sits at 95-100%; only flag critical on real HDD fault
-  const hddTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled
+  const hddTone: "ok" | "warning" | "critical" | "neutral" = !isDvrInstalled || isDvrMuted
     ? "neutral"
     : hasHddFault
       ? "critical"
@@ -247,16 +250,22 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
   const metricCardCls = isOffline
     ? "rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/85 dark:bg-[#081020] p-4 flex flex-col justify-between"
     : "rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d162c] p-4 shadow-2xs flex flex-col justify-between";
-  const fullCardCls = isOffline
+  const dvrSubCardCls = isDvrMuted
+    ? "rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/85 dark:bg-[#081020] p-4 flex flex-col justify-between"
+    : "rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d162c] p-4 shadow-2xs flex flex-col justify-between";
+  const fullCardCls = isDvrMuted
     ? "col-span-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/85 dark:bg-[#081020] p-4"
     : "col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d162c] p-4 shadow-2xs";
-  const bigValCls = isOffline
-    ? "text-2xl font-black font-mono tabular-nums text-slate-600 dark:text-slate-300"
+  const bigValCls = isDvrMuted
+    ? "text-2xl font-black font-mono tabular-nums text-slate-500 dark:text-slate-400"
     : "text-2xl font-black font-mono tabular-nums text-slate-900 dark:text-white";
   const medValCls = isOffline
     ? "text-lg font-black text-slate-600 dark:text-slate-300 truncate"
     : "text-lg font-black text-slate-900 dark:text-white truncate";
-  const pillMutedCls = isOffline ? "opacity-75" : "";
+  const dvrMutedValCls = isDvrMuted
+    ? "text-lg font-black text-slate-500 dark:text-slate-400 truncate"
+    : "text-lg font-black text-slate-900 dark:text-white truncate";
+  const pillMutedCls = isDvrMuted ? "opacity-75" : "";
 
   return (
     <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden font-sans">
@@ -442,15 +451,25 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* LEFT: 2x2 + 1 FULL-WIDTH CARDS */}
           <div className="lg:col-span-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center justify-between gap-2 px-0.5 flex-wrap">
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                {isOffline ? "Last Recorded DVR" : "DVR & Storage Status"}
+                {isOffline || isDvrDisconnected ? "Last Recorded DVR" : "DVR & Storage Status"}
               </h3>
               {isOffline && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">
                   <Clock className="size-3" />
                   <span>
                     Snapshot • {d.last_seen_wib || d.last_update || "-"}
+                  </span>
+                </span>
+              )}
+              {isDvrDisconnected && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-md border border-dashed border-slate-300 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300">
+                  <Clock className="size-3" />
+                  <span>
+                    {d.last_connected_at
+                      ? `Last Connected • ${d.last_connected_at}`
+                      : "DVR Disconnected • Last Known"}
                   </span>
                 </span>
               )}
@@ -463,7 +482,11 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                     <Server
                       className={`size-4 ${
-                        isOffline ? "text-slate-400" : "text-emerald-500"
+                        isOffline
+                          ? "text-slate-400"
+                          : dvrConnected
+                            ? "text-emerald-500"
+                            : "text-rose-500"
                       }`}
                     />
                     DVR Connection
@@ -497,12 +520,12 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
               </div>
 
               {/* Card 2: Cameras */}
-              <div className={metricCardCls}>
+              <div className={dvrSubCardCls}>
                 <div className="flex items-center justify-between gap-1">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                     <Camera
                       className={`size-4 ${
-                        isOffline ? "text-slate-400" : "text-[#0073ea]"
+                        isDvrMuted ? "text-slate-400" : "text-[#0073ea]"
                       }`}
                     />
                     Cameras
@@ -512,11 +535,15 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                       camTone
                     )}`}
                   >
-                    {camTotal === 0
-                      ? "None"
-                      : camOffline === 0
-                        ? "All Up"
-                        : `${camOffline} Down`}
+                    {isDvrDisconnected
+                      ? hasLastKnownDvr
+                        ? "Last Known"
+                        : "Unreachable"
+                      : camTotal === 0
+                        ? "None"
+                        : camOffline === 0
+                          ? "All Up"
+                          : `${camOffline} Down`}
                   </span>
                 </div>
                 <div className="mt-3">
@@ -524,20 +551,24 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                     {camTotal > 0 ? `${camOnline} / ${camTotal}` : "-"}
                   </div>
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                    {camTotal > 0
-                      ? `${camOnline} online • ${camOffline} offline`
-                      : "No camera channels"}
+                    {isDvrDisconnected
+                      ? hasLastKnownDvr
+                        ? `${camOnline} online • Last known before disconnect`
+                        : "Last known unavailable (never connected)"
+                      : camTotal > 0
+                        ? `${camOnline} online • ${camOffline} offline`
+                        : "No camera channels"}
                   </div>
                 </div>
               </div>
 
               {/* Card 3: Recording */}
-              <div className={metricCardCls}>
+              <div className={dvrSubCardCls}>
                 <div className="flex items-center justify-between gap-1">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                     <CircleDot
                       className={`size-4 ${
-                        isOffline
+                        isDvrMuted
                           ? "text-slate-400"
                           : isRecActive
                             ? "text-emerald-500"
@@ -553,32 +584,40 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                   >
                     {!isDvrInstalled
                       ? "N/A"
-                      : isRecActive
-                        ? "Active"
-                        : "Stopped"}
+                      : isDvrDisconnected
+                        ? hasLastKnownDvr
+                          ? "Last Known"
+                          : "Unreachable"
+                        : isRecActive
+                          ? "Active"
+                          : "Stopped"}
                   </span>
                 </div>
                 <div className="mt-3">
-                  <div className={medValCls} title={recStatus}>
+                  <div className={dvrMutedValCls} title={recStatus}>
                     {isDvrInstalled ? recStatus : "N/A"}
                   </div>
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1">
                     {!isDvrInstalled
                       ? "No DVR installed"
-                      : isRecActive
-                        ? "Continuous 24/7 recording"
-                        : "Recording not active"}
+                      : isDvrDisconnected
+                        ? hasLastKnownDvr
+                          ? "Last known before DVR disconnected"
+                          : "DVR unreachable via LAN"
+                        : isRecActive
+                          ? "Continuous 24/7 recording"
+                          : "Recording not active"}
                   </div>
                 </div>
               </div>
 
               {/* Card 4: HDD Storage */}
-              <div className={metricCardCls}>
+              <div className={dvrSubCardCls}>
                 <div className="flex items-center justify-between gap-1">
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                     <HardDrive
                       className={`size-4 ${
-                        isOffline ? "text-slate-400" : "text-purple-500"
+                        isDvrMuted ? "text-slate-400" : "text-purple-500"
                       }`}
                     />
                     HDD Storage
@@ -588,7 +627,11 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                       hddTone
                     )}`}
                   >
-                    {hddHealthLabel}
+                    {isDvrDisconnected
+                      ? hasLastKnownDvr
+                        ? "Last Known"
+                        : "Unreachable"
+                      : hddHealthLabel}
                   </span>
                 </div>
                 <div className="mt-3">
@@ -599,8 +642,10 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                     {typeof hddUsedTb === "number" &&
                     typeof hddTotalTb === "number" &&
                     hddTotalTb > 0
-                      ? `${hddUsedTb.toFixed(1)} / ${hddTotalTb.toFixed(1)} TB used`
-                      : `Bad sectors: ${d.dvr_health?.bad_sector ?? 0}`}
+                      ? `${hddUsedTb.toFixed(1)} / ${hddTotalTb.toFixed(1)} TB used${isDvrDisconnected ? " • Last known" : ""}`
+                      : isDvrDisconnected
+                        ? "Last known unavailable"
+                        : `Bad sectors: ${d.dvr_health?.bad_sector ?? 0}`}
                   </div>
                 </div>
               </div>
@@ -626,14 +671,22 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                             : "text-slate-900 dark:text-white"
                         }`}
                       >
-                        {d.dvr_model || "NVR Surveillance"}
+                        <span className="font-sans font-semibold text-xs text-slate-500 dark:text-slate-400 mr-1.5">
+                          Type/Model :
+                        </span>
+                        {d.dvr_model || "DVR Surveillance"}
                       </div>
-                      <div className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {d.firmware && d.firmware !== "-"
-                          ? `FW: ${d.firmware}`
-                          : d.serial_number && d.serial_number !== "-"
-                            ? `SN: ${d.serial_number}`
-                            : `HDD: ${hddHealthLabel} • Bad Sectors: ${d.dvr_health?.bad_sector ?? 0}`}
+                      <div
+                        className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400 truncate mt-0.5"
+                        title={
+                          !isDvrInstalled
+                            ? "No DVR hardware installed"
+                            : `HDD: ${hddHealthLabel} • Temp: ${d.dvr_health?.temperature || "-"} • Bad Sectors: ${d.dvr_health?.bad_sector ?? 0}`
+                        }
+                      >
+                        {!isDvrInstalled
+                          ? "No DVR hardware installed"
+                          : `HDD: ${hddHealthLabel} • Temp: ${d.dvr_health?.temperature || "-"} • Bad Sectors: ${d.dvr_health?.bad_sector ?? 0}`}
                       </div>
                     </div>
                   </div>
@@ -642,7 +695,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                       dvrConnected ? "ok" : "warning"
                     )}`}
                   >
-                    {dvrConnected ? "Online" : "Check NVR"}
+                    {dvrConnected ? "Online" : "Check DVR"}
                   </span>
                 </div>
               </div>
@@ -693,9 +746,11 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
 
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400 hidden sm:inline">
                 {activeTab === "cameras"
-                  ? "Per-channel live status"
+                  ? isDvrMuted
+                    ? "Last known per-channel status"
+                    : "Per-channel live status"
                   : activeTab === "events"
-                    ? "DVR & camera alerts"
+                    ? "Today's DVR & camera alerts"
                     : "SmartBox MQTT logs"}
               </span>
             </div>
@@ -715,7 +770,18 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                     </p>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-2.5">
+                    {isDvrDisconnected && (
+                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <Clock className="size-3.5 shrink-0" />
+                        <span>
+                          {d.last_connected_at
+                            ? `Showing last known camera status before DVR disconnected (${d.last_connected_at}).`
+                            : "DVR is currently disconnected via LAN — live camera status cannot be verified."}
+                        </span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {cameras.map((cam, idx) => {
                       const stLow = (cam.status || "").toLowerCase();
                       const isCamUp =
@@ -727,7 +793,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                         <div
                           key={`${cam.channel}-${idx}`}
                           className={`rounded-xl border p-3.5 transition-colors ${
-                            isOffline
+                            isDvrMuted
                               ? "border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/80 dark:bg-[#081020]"
                               : isCamUp
                                 ? "border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-[#081020]"
@@ -750,11 +816,13 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                             </div>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${pillMutedCls} ${statusPillClass(
-                                isCamUp
-                                  ? "ok"
-                                  : isNoVid
-                                    ? "warning"
-                                    : "critical"
+                                isDvrMuted
+                                  ? "neutral"
+                                  : isCamUp
+                                    ? "ok"
+                                    : isNoVid
+                                      ? "warning"
+                                      : "critical"
                               )}`}
                             >
                               {isCamUp
@@ -768,7 +836,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                           <div className="flex items-center justify-between gap-2 mt-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800/80">
                             <span
                               className={`inline-flex items-center gap-1.5 text-[11px] font-bold ${
-                                isOffline
+                                isDvrMuted
                                   ? "text-slate-400"
                                   : isRec
                                     ? "text-emerald-600 dark:text-[#00c875]"
@@ -777,7 +845,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                             >
                               <span
                                 className={`size-1.5 rounded-full ${
-                                  isOffline
+                                  isDvrMuted
                                     ? "bg-slate-400"
                                     : isRec
                                       ? "bg-[#00c875] animate-pulse"
@@ -801,19 +869,34 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                         </div>
                       );
                     })}
+                    </div>
                   </div>
                 )
               ) : activeTab === "events" ? (
                 events.length === 0 ? (
                   <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center px-4">
-                    <div className="size-10 rounded-full bg-emerald-500/10 text-[#00c875] flex items-center justify-center mb-2">
-                      <CheckCircle2 className="size-5" />
+                    <div
+                      className={`size-10 rounded-full flex items-center justify-center mb-2 ${
+                        isOffline
+                          ? "bg-slate-100 dark:bg-slate-800 text-slate-400"
+                          : "bg-emerald-500/10 text-[#00c875]"
+                      }`}
+                    >
+                      {isOffline ? (
+                        <Clock className="size-5" />
+                      ) : (
+                        <CheckCircle2 className="size-5" />
+                      )}
                     </div>
                     <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                      No recent DVR or camera incidents
+                      {isOffline
+                        ? "No DVR events recorded today"
+                        : "No DVR or camera incidents today"}
                     </div>
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-1">
-                      DVR link, cameras, and recording are operating normally without alerts.
+                      {isOffline
+                        ? "Device is currently offline — live DVR events cannot be collected until telemetry resumes."
+                        : "DVR link, cameras, and recording have operated normally today without alerts."}
                     </p>
                   </div>
                 ) : (
@@ -853,7 +936,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                               <div className="text-xs font-bold text-slate-800 dark:text-slate-100 break-words leading-snug">
                                 {ev.title}
                               </div>
-                              {isActiveEvt && (
+                              {isActiveEvt ? (
                                 <span
                                   className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                                     isErr
@@ -863,10 +946,28 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
                                 >
                                   Active
                                 </span>
+                              ) : (
+                                <span className="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200 dark:border-emerald-500/30">
+                                  Resolved
+                                </span>
                               )}
                             </div>
                             <div className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1 font-mono flex-wrap">
-                              <span>{ev.time}</span>
+                              <span>
+                                {(() => {
+                                  const rawEnd = (ev as { end_time?: string | null }).end_time;
+                                  if (isActiveEvt) return `${ev.time} – Present`;
+                                  if (rawEnd && rawEnd !== "-" && rawEnd.toLowerCase() !== "present" && rawEnd.toLowerCase() !== "ongoing") {
+                                    const sameDay =
+                                      ev.time &&
+                                      ev.time.length >= 10 &&
+                                      rawEnd.length >= 16 &&
+                                      rawEnd.slice(0, 10) === ev.time.slice(0, 10);
+                                    return `${ev.time} – ${sameDay ? rawEnd.slice(11) : rawEnd}`;
+                                  }
+                                  return ev.time;
+                                })()}
+                              </span>
                               {ev.duration && (
                                 <>
                                   <span>•</span>
@@ -984,7 +1085,7 @@ export const DVRDeviceDetailCard: React.FC<DVRDeviceDetailCardProps> = ({
               <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
                 <p className="font-semibold text-slate-700 dark:text-slate-300">What will happen:</p>
                 <ul className="list-disc pl-4 space-y-0.5">
-                  <li>The DVR/NVR unit will immediately restart.</li>
+                  <li>The DVR unit will immediately restart.</li>
                   <li>CCTV recording and camera feeds will pause for ~1–2 minutes.</li>
                   <li>Recording will resume automatically once the DVR is back online.</li>
                 </ul>

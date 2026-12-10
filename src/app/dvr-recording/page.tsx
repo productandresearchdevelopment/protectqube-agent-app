@@ -76,6 +76,7 @@ export default function DVRRecordingPage() {
       if (target) {
         autoOpenedFromUrlRef.current = true;
         setSelectedGatewayId(target.id);
+        setSelectedGateways([target.id]);
         setTimeout(() => {
           detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }, 150);
@@ -112,6 +113,7 @@ export default function DVRRecordingPage() {
 
   const handleSelectGateway = (gateway: IDVRGatewayItem) => {
     setSelectedGatewayId(gateway.id);
+    setSelectedGateways([gateway.id]);
     setTimeout(() => {
       detailRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }, 120);
@@ -221,35 +223,45 @@ export default function DVRRecordingPage() {
         }
         const isOffline = (item.status || "").toLowerCase() === "offline";
         if (isOffline) {
+          const lastLink =
+            item.last_cpu_dvr === "Connected"
+              ? "Connected"
+              : item.last_cpu_dvr === "Not Connected" || item.last_cpu_dvr === "No Response"
+                ? "Disconnected"
+                : "-";
+          if (lastLink === "-") {
+            return <span className="font-mono font-bold text-xs text-slate-400 dark:text-slate-500">-</span>;
+          }
+          const wasConnected = lastLink === "Connected";
           return (
             <span
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
               title="Last recorded DVR link status before device offline"
             >
-              {item.cpu_dvr || "-"}
+              {wasConnected ? (
+                <CheckCircle2 className="size-3 shrink-0" />
+              ) : (
+                <AlertCircle className="size-3 shrink-0" />
+              )}
+              <span>{lastLink}</span>
             </span>
           );
         }
         const isConnected = item.cpu_dvr === "Connected";
-        const isDegraded = item.cpu_dvr === "Degraded";
         return (
           <span
             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
               isConnected
                 ? "bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-[#00c875] border-emerald-200/60 dark:border-emerald-500/25"
-                : isDegraded
-                  ? "bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-[#fdab3d] border-amber-200/60 dark:border-amber-500/25"
-                  : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
+                : "bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200/60 dark:border-rose-500/25"
             }`}
           >
             {isConnected ? (
               <CheckCircle2 className="size-3 shrink-0" />
-            ) : isDegraded ? (
-              <AlertTriangle className="size-3 shrink-0" />
             ) : (
               <AlertCircle className="size-3 shrink-0" />
             )}
-            <span>{isConnected ? "Connected" : isDegraded ? "Degraded" : "Disconnected"}</span>
+            <span>{isConnected ? "Connected" : "Disconnected"}</span>
           </span>
         );
       },
@@ -272,10 +284,10 @@ export default function DVRRecordingPage() {
         if (isOffline) {
           return (
             <span
-              className="font-mono text-xs font-medium text-slate-400 dark:text-slate-500"
+              className="font-mono font-bold text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap"
               title="Last recorded online cameras before offline"
             >
-              {hasNums ? `${item.kamera_online} / ${item.total_kamera}` : "-"}
+              {hasNums ? `${item.kamera_online} / ${item.total_kamera} Online` : "-"}
             </span>
           );
         }
@@ -283,9 +295,16 @@ export default function DVRRecordingPage() {
         const isCpuDvrDown =
           item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
         if (isCpuDvrDown) {
+          const lastCam =
+            typeof item.last_kamera_online === "number"
+              ? `${item.last_kamera_online} / ${item.total_kamera || 4} Online`
+              : "-";
           return (
-            <span className="font-mono font-bold text-xs text-rose-600 dark:text-[#e2445c]">
-              0 / {item.total_kamera || 4}
+            <span
+              className="font-mono font-bold text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap"
+              title="Last recorded online cameras before DVR disconnected"
+            >
+              {lastCam}
             </span>
           );
         }
@@ -332,10 +351,11 @@ export default function DVRRecordingPage() {
         if (isOffline) {
           return (
             <span
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium font-mono bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
               title="Last recorded recording status before offline"
             >
-              {recStr}
+              <span className="size-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+              <span>{recStr}</span>
             </span>
           );
         }
@@ -343,10 +363,24 @@ export default function DVRRecordingPage() {
         const isCpuDvrDown =
           item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
         if (isCpuDvrDown) {
+          const lastRec = item.last_recording_status;
+          if (!lastRec) {
+            return (
+              <span
+                className="font-mono font-bold text-xs text-slate-400 dark:text-slate-500"
+                title="No recorded status before DVR disconnected"
+              >
+                -
+              </span>
+            );
+          }
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono border bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-[#e2445c] border-rose-200/60 dark:border-rose-500/25 whitespace-nowrap">
-              <span className="size-1.5 rounded-full bg-[#e2445c]" />
-              Not Recording
+            <span
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-mono bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700/70 whitespace-nowrap"
+              title="Last recorded recording status before DVR disconnected"
+            >
+              <span className="size-1.5 rounded-full bg-slate-400 dark:bg-slate-500" />
+              <span>{lastRec}</span>
             </span>
           );
         }
@@ -410,10 +444,26 @@ export default function DVRRecordingPage() {
         if (isOffline) {
           return (
             <span
-              className="font-mono text-xs font-medium text-slate-400 dark:text-slate-500"
+              className="font-mono font-bold text-xs text-slate-400 dark:text-slate-500"
               title="Last recorded HDD usage before offline"
             >
               {pct}%
+            </span>
+          );
+        }
+        const isCpuDvrDown =
+          item.cpu_dvr === "Not Connected" || item.cpu_dvr === "No Response";
+        if (isCpuDvrDown) {
+          const lastHdd =
+            typeof item.last_storage_usage_percent === "number"
+              ? `${Math.round(item.last_storage_usage_percent)}%`
+              : "-";
+          return (
+            <span
+              className="font-mono font-bold text-xs text-slate-400 dark:text-slate-500"
+              title="Last recorded HDD usage before DVR disconnected"
+            >
+              {lastHdd}
             </span>
           );
         }
@@ -631,7 +681,10 @@ export default function DVRRecordingPage() {
           >
             <DVRDeviceDetailCard
               gatewayId={selectedGatewayId}
-              onClose={() => setSelectedGatewayId(null)}
+              onClose={() => {
+                setSelectedGateways((prev) => prev.filter((id) => id !== selectedGatewayId));
+                setSelectedGatewayId(null);
+              }}
               onStatusSync={(gwId, condLabel, gwStatus) => {
                 const row = gateways.find((g) => g.id === gwId);
                 if (!row) return;

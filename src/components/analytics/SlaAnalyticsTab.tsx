@@ -23,6 +23,24 @@ interface SlaAnalyticsTabProps {
   onInspectDevice?: (device: SlaDeviceItem) => void;
 }
 
+const formatMttrFromHours = (hours: number): string => {
+  const totalMin = Math.max(0, Math.round((hours || 0) * 60));
+  if (totalMin >= 60) {
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  return `${totalMin}m`;
+};
+
+const formatMtbfFromHours = (hours: number): string => {
+  const hrs = Math.max(0, hours || 0);
+  if (hrs >= 1.0) {
+    return hrs < 10 ? `${hrs.toFixed(1)}h` : `${Math.round(hrs)}h`;
+  }
+  return `${Math.round(hrs * 60)}m`;
+};
+
 export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
   selectedClient,
   startDate,
@@ -270,13 +288,13 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
               <div>
                 <span className="text-[10px] uppercase font-semibold text-slate-400 block">MTBF</span>
                 <span className="text-2xl font-black tracking-tight leading-none text-[#0073ea] dark:text-[#3894ff] font-mono tabular-nums mt-1 block">
-                  {overall ? `${overall.mtbf_hours}h` : "--"}
+                  {overall ? formatMtbfFromHours(overall.mtbf_hours) : "--"}
                 </span>
               </div>
               <div>
                 <span className="text-[10px] uppercase font-semibold text-slate-400 block">MTTR</span>
                 <span className="text-2xl font-black tracking-tight leading-none text-slate-900 dark:text-white font-mono tabular-nums mt-1 block">
-                  {overall ? `${overall.mttr_hours}h` : "--"}
+                  {overall ? formatMttrFromHours(overall.mttr_hours) : "--"}
                 </span>
               </div>
             </div>
