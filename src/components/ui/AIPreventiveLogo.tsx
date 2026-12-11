@@ -5,45 +5,81 @@ interface AIPreventiveLogoProps {
   size?: number;
 }
 
+/**
+ * ProtectQube AIOPS — Precision Folded Triangle-Shield (Concept 4B)
+ * Built with an exact mirror-symmetric outer rounded-triangle clipPath
+ * and 180-degree symmetric folded two-tone ProtectQube Orange planes
+ * surrounding a crisp negative-space pulse cutout.
+ */
 export const AIPreventiveLogo: React.FC<AIPreventiveLogoProps> = ({
-  className = "size-7",
+  className = "size-8",
 }) => {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="0 0 32 32"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
       className={className}
+      aria-label="ProtectQube Logo"
     >
       <defs>
-        <linearGradient id="aiShieldGlow" x1="4" y1="2" x2="20" y2="22" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#38bdf8" stopOpacity="0.22" />
-          <stop offset="1" stopColor="#0284c7" stopOpacity="0.06" />
+        {/* Exact mirror-symmetric rounded downward triangle-shield (axis x = 16) */}
+        <clipPath id="pqShieldClip">
+          <path d="M16 3.2C20.8 3.2 25.1 4.2 27.3 5.8C29.0 7.0 29.5 9.1 28.8 11.4C27.2 16.6 22.5 24.4 18.4 27.9C17.0 29.1 15.0 29.1 13.6 27.9C9.5 24.4 4.8 16.6 3.2 11.4C2.5 9.1 3.0 7.0 4.7 5.8C6.9 4.2 11.2 3.2 16 3.2Z" />
+        </clipPath>
+
+        {/* Deep ProtectQube Orange */}
+        <linearGradient
+          id="pqOrangeDeep"
+          x1="3"
+          y1="4"
+          x2="28"
+          y2="29"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#ff7a59" />
+          <stop offset="100%" stopColor="#ea580c" />
         </linearGradient>
-        <linearGradient id="aiSparkGrad" x1="8" y1="7" x2="16" y2="17" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#ff8a65" />
-          <stop offset="1" stopColor="#ff5722" />
+
+        {/* Soft Warm Peach Fold */}
+        <linearGradient
+          id="pqOrangeLight"
+          x1="6"
+          y1="3"
+          x2="29"
+          y2="27"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#fed7aa" />
+          <stop offset="100%" stopColor="#fdba74" />
         </linearGradient>
+
+        {/* Negative-space center cutout mask (leaves true transparent center on both Light & Dark mode) */}
+        <mask id="pqCenterCutout">
+          <rect width="32" height="32" fill="white" />
+          <path
+            d="M15.8 8.4C16.7 7.2 18.0 7.8 18.0 9.3V13.4C18.0 14.3 18.7 15.0 19.6 15.0H21.2C22.4 15.0 23.0 16.3 22.3 17.3L16.2 23.6C15.3 24.8 14.0 24.2 14.0 22.7V18.6C14.0 17.7 13.3 17.0 12.4 17.0H10.8C9.6 17.0 9.0 15.7 9.7 14.7L15.8 8.4Z"
+            fill="black"
+          />
+        </mask>
       </defs>
 
-      {/* Outer Preventive Shield */}
-      <path
-        d="M12 2.2L4 6.2V11.8C4 16.8 7.5 21.2 12 22.5C16.5 21.2 20 16.8 20 11.8V6.2L12 2.2Z"
-        fill="url(#aiShieldGlow)"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <g clipPath="url(#pqShieldClip)" mask="url(#pqCenterCutout)">
+        {/* Base Deep Orange Shield */}
+        <rect width="32" height="32" fill="url(#pqOrangeDeep)" />
 
-      {/* AI Intelligence Sparkle (Gradient Orange #ff7a59) */}
-      <path
-        d="M12 7.2C12 9.5 10.3 11.3 8 12C10.3 12.7 12 14.5 12 16.8C12 14.5 13.7 12.7 16 12C13.7 11.3 12 9.5 12 7.2Z"
-        fill="url(#aiSparkGrad)"
-      />
+        {/* Top-Right Symmetrical Folded Plane */}
+        <path
+          d="M15.8 2.0C17.2 2.4 18.0 3.7 18.0 5.4V13.4C18.0 14.3 18.7 15.0 19.6 15.0H26.4C28.0 15.0 29.2 15.8 29.6 17.2L31.0 2.0H15.8Z"
+          fill="url(#pqOrangeLight)"
+        />
 
-      {/* Center Neural Sensor Node */}
-      <circle cx="12" cy="12" r="1.3" fill="#ffffff" />
+        {/* Bottom-Left Symmetrical Folded Plane (180-deg balanced counterpart) */}
+        <path
+          d="M2.0 14.8C2.6 16.2 3.8 17.0 5.4 17.0H12.4C13.3 17.0 14.0 17.7 14.0 18.6V26.4C14.0 28.0 14.8 29.2 16.2 29.8L1.0 31.0L2.0 14.8Z"
+          fill="url(#pqOrangeLight)"
+        />
+      </g>
     </svg>
   );
 };

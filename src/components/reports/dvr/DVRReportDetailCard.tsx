@@ -75,20 +75,22 @@ const standardizeDvrIncident = (ev: IDVRTroubleEventItem) => {
     };
   }
   const camMatch = raw.match(/\b(?:camera|kamera|ch)\s*#?\s*0*(\d+)\b/i);
-  const camPrefix = camMatch ? `Camera #${camMatch[1]} · ` : "";
+  const camNameMatch = raw.match(/\(([^)]+)\)/);
+  const camPrefix = camMatch ? `CH ${camMatch[1]} · ` : "";
+  const camNameLabel = camNameMatch ? `${camNameMatch[1]} — ` : "";
 
   if (low.includes("no video") || low.includes("signal loss") || low.includes("kamera offline") || low.includes("camera offline")) {
     return {
       scope: "Recording & Cameras",
       title: `${camPrefix}Camera Signal Loss`,
-      subtitle: "Camera channel reported No Video / Offline on DVR",
+      subtitle: `${camNameLabel}Camera channel reported No Video / Offline on DVR`,
     };
   }
-  if (low.includes("stalled") || low.includes("macet") || low.includes("not_record") || low.includes("recording stopped") || low.includes("tidak merekam")) {
+  if (low.includes("stalled") || low.includes("macet") || low.includes("not_record") || low.includes("not recording") || low.includes("recording stopped") || low.includes("tidak merekam")) {
     return {
       scope: "Recording & Cameras",
       title: `${camPrefix}Video Recording Stopped`,
-      subtitle: "CCTV stream stopped writing to DVR hard drive",
+      subtitle: `${camNameLabel}CCTV stream stopped writing to DVR hard drive`,
     };
   }
   const cleaned = raw

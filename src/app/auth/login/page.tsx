@@ -88,34 +88,28 @@ export default function LoginPage() {
     <div className="min-h-screen w-full grid grid-cols-1 lg:grid-cols-12 bg-white dark:bg-[#0a0d14] text-slate-900 dark:text-slate-100 font-sans selection:bg-[#ff7a59]/20">
       {/* LEFT SECTION: 4 COLUMNS - Simple Image & AI Agent Description */}
       <div className="lg:col-span-4 relative min-h-105 lg:min-h-screen flex flex-col justify-between p-8 sm:p-10 lg:p-12 overflow-hidden bg-slate-950">
-        {/* Simple Background Image */}
+        {/* Custom ProtectQube Abstract Architectural Background */}
         <img
-          src="/images/smartbox-minimal.jpg"
-          alt="ProtectQube SmartBox Edge AI Agent"
-          className="absolute inset-0 w-full h-full object-cover object-center filter brightness-[0.75] contrast-[1.1]"
+          src="/images/protectqube-login-bg.jpg"
+          alt="ProtectQube AIOPS"
+          className="absolute inset-0 w-full h-full object-cover object-center"
         />
 
-        {/* Ambient Dark Overlay for clean readability */}
-        <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/40 to-black/60 pointer-events-none" />
+        {/* Subtle Dark Gradient Overlay for crisp logo & text legibility */}
+        <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/15 to-black/35 pointer-events-none" />
 
-        {/* Top Logo & Branding: Pure Text + Icon (NO card) */}
-        <div className="relative z-10 flex items-center gap-3">
-          <AIPreventiveLogo className="size-8 text-white shrink-0" />
-          <div className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <span>
-              Protect<span className="text-[#ff7a59]">Q</span>ube
-            </span>
-            <span className="text-white">AIOPS</span>
-          </div>
+        {/* Top Logo Mark Only (Larger, Clean Standalone) */}
+        <div className="relative z-10 flex items-center">
+          <AIPreventiveLogo className="size-14 shrink-0" />
         </div>
 
-        {/* Bottom AI Agent Explanation (Pure description, no quotes/people) */}
-        <div className="relative z-10 max-w-sm space-y-2 pt-14 lg:pt-0">
+        {/* Bottom Agent Description */}
+        <div className="relative z-10 max-w-sm space-y-2.5 pt-14 lg:pt-0">
           <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-white">
-            SmartBox Edge AI Agent
+            SmartBox Monitoring Agent
           </h2>
           <p className="text-sm text-slate-300/90 leading-relaxed">
-            Autonomous AI Agent embedded directly in SmartBox Gateway for edge device health monitoring, cellular connectivity, and real-time telemetry.
+            An embedded monitoring agent inside every SmartBox device — continuously observing hardware health, cellular connectivity, and DVR recording so you always see what happens on-site in real time.
           </p>
         </div>
       </div>
@@ -227,7 +221,7 @@ export default function LoginPage() {
 
         {/* Minimal Footer */}
         <div className="text-center py-4 text-xs text-slate-400 dark:text-slate-500 font-normal">
-          ProtectQube SmartBox Edge Gateway • Autonomous Telemetry Sentinel
+          © {new Date().getFullYear()} ProtectQube AIOPS. All rights reserved.
         </div>
       </div>
     </div>

@@ -61,7 +61,7 @@ export const ModuleSummaryCard: React.FC<ModuleSummaryCardProps> = ({
   );
 
   return (
-    <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs flex flex-col">
+    <div className="bg-white dark:bg-[#0a1224] border border-slate-200/80 dark:border-slate-800/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between pb-3.5 border-b border-slate-100 dark:border-slate-800/70">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -79,7 +79,7 @@ export const ModuleSummaryCard: React.FC<ModuleSummaryCardProps> = ({
         </div>
         <Link
           href={detailHref}
-          className="text-xs font-semibold text-[#0073ea] hover:underline inline-flex items-center gap-0.5 shrink-0"
+          className="text-xs font-semibold text-slate-500 hover:text-[#ff7a59] dark:text-slate-400 dark:hover:text-[#ff7a59] inline-flex items-center gap-0.5 shrink-0 transition-colors"
         >
           Detail <ChevronRight className="size-3.5" />
         </Link>
@@ -234,17 +234,22 @@ export const ModuleSummaryCard: React.FC<ModuleSummaryCardProps> = ({
 
       {/* Offline Context Footer (only shown when scoped offline causes exist for this module) */}
       {offlineCount > 0 && (
-        <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/70 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-          <span>
-            <button
-              type="button"
-              onClick={() => onSelectCategory(offlineCategory, offlineModalTitle)}
-              className="font-bold text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/50 hover:decoration-rose-600 underline-offset-2 cursor-pointer"
-            >
-              {offlineCount} offline
-            </button>{" "}
-            {offlineLabel}
-          </span>
+        <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800/70">
+          <button
+            type="button"
+            onClick={() => onSelectCategory(offlineCategory, offlineModalTitle)}
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 -mx-0.5 rounded-lg hover:bg-rose-50/70 dark:hover:bg-rose-950/30 transition-colors cursor-pointer group"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0 text-xs">
+              <span className="px-1.5 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 font-semibold font-mono tabular-nums shrink-0">
+                {offlineCount} offline
+              </span>
+              <span className="text-slate-500 dark:text-slate-400 truncate">
+                {offlineLabel.replace(/^—\s*/, "")}
+              </span>
+            </span>
+            <ChevronRight className="size-3.5 text-slate-400 group-hover:text-rose-500 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
         </div>
       )}
     </div>

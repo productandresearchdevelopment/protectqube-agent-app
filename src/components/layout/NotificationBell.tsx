@@ -69,9 +69,9 @@ export const NotificationBell: React.FC = () => {
 				title='Notifications & Incident Alerts'
 				aria-label='Notifications'
 			>
-				<Bell className='size-5' />
+				<Bell className='size-5' strokeWidth={1.75} />
 				{unreadCount > 0 && (
-					<span className='absolute -top-1 -right-1 flex items-center justify-center min-w-4.5 h-4.5 px-1 text-[10px] font-bold text-white bg-red-500 rounded-full shadow-xs'>
+					<span className='absolute top-0.5 right-0.5 flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[9px] font-bold leading-none text-white bg-rose-500 rounded-full ring-2 ring-[#f6f8fb] dark:ring-[#0c101d]'>
 						{unreadCount > 99 ? '99+' : unreadCount}
 					</span>
 				)}
@@ -95,7 +95,7 @@ export const NotificationBell: React.FC = () => {
 							<button
 								onClick={handleMarkAllRead}
 								disabled={markAllReadMutation.isPending}
-								className='text-[11px] font-medium text-[#0073ea] hover:text-[#0060c5] dark:text-sky-400 hover:underline cursor-pointer'
+								className='text-[11px] font-medium text-[#ff7a59] hover:text-[#ea580c] hover:underline cursor-pointer'
 							>
 								Mark all read
 							</button>
@@ -138,7 +138,7 @@ export const NotificationBell: React.FC = () => {
 										className={`p-3.5 transition-colors cursor-pointer flex flex-col gap-1.5 ${
 											notif.is_read
 												? 'bg-white dark:bg-slate-900 opacity-75 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-												: 'bg-blue-50/40 dark:bg-sky-950/20 hover:bg-blue-50/70 dark:hover:bg-sky-950/40'
+												: 'bg-[#ff7a59]/[0.05] dark:bg-[#ff7a59]/[0.08] hover:bg-[#ff7a59]/[0.09] dark:hover:bg-[#ff7a59]/[0.12]'
 										}`}
 									>
 										<div className='flex items-center justify-between gap-2'>
@@ -147,7 +147,7 @@ export const NotificationBell: React.FC = () => {
 													{cleanTitle(notif.title)}
 												</span>
 												{!notif.is_read && (
-													<span className='w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0' />
+													<span className='w-1.5 h-1.5 rounded-full bg-[#ff7a59] shrink-0' />
 												)}
 											</div>
 											<span className='text-[10px] text-slate-400 shrink-0' title={exactWib}>{timeStr}</span>
@@ -174,7 +174,7 @@ export const NotificationBell: React.FC = () => {
 						<Link
 							href='/notifications'
 							onClick={() => setIsOpen(false)}
-							className='text-xs font-semibold text-[#0073ea] hover:text-[#0060c5] dark:text-sky-400 inline-flex items-center gap-1'
+							className='text-xs font-semibold text-[#ff7a59] hover:text-[#ea580c] inline-flex items-center gap-1'
 						>
 							<span>View All Notifications</span>
 							<ChevronRight className='w-3.5 h-3.5' />

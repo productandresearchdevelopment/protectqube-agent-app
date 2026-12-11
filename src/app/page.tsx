@@ -12,6 +12,7 @@ import {
   Video,
   Cpu,
   Building2,
+  Clock,
 } from "lucide-react";
 
 export default function OverviewPage() {
@@ -30,7 +31,19 @@ export default function OverviewPage() {
     setDetailModal({ open: true, category, title, client });
   };
 
-  const { data: overview } = useOverviewSummary();
+  const { data: overview, dataUpdatedAt } = useOverviewSummary();
+
+  const lastUpdatedText = dataUpdatedAt
+    ? new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).format(new Date(dataUpdatedAt)) + " WIB"
+    : null;
 
   const fleet = overview?.fleet;
   const sys = overview?.system_health;
@@ -55,7 +68,25 @@ export default function OverviewPage() {
     onlineCount > 0 ? `${((dvrRecordingCount / onlineCount) * 100).toFixed(1)}%` : "0%";
 
   return (
-    <AppLayout title="Overview">
+    <AppLayout
+      title="Overview"
+      headerRight={
+        lastUpdatedText ? (
+          <span
+            className="hidden sm:inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 select-none"
+            title="Last synced telemetry snapshot"
+          >
+            <Clock className="size-3.5 text-slate-400 dark:text-slate-500 shrink-0" strokeWidth={1.75} />
+            <span>
+              Last update:{" "}
+              <span className="font-medium font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                {lastUpdatedText}
+              </span>
+            </span>
+          </span>
+        ) : null
+      }
+    >
       <div className="space-y-5 max-w-[1600px] mx-auto pb-12 font-sans transition-colors">
         {/* ========================================================= */}
         {/* 1. TOP EXECUTIVE KPI STRIP (3 COMPACT TILES)              */}
@@ -66,32 +97,28 @@ export default function OverviewPage() {
               title: "Total Devices",
               value: totalGateways,
               badge: null as string | null,
-              dotClass: "bg-[#0073ea]",
+              dotClass: "bg-[#ff7a59]",
               badgeClass:
-                "bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border-blue-500/20",
-              accentBorder: "border-l-[#0073ea]",
-              cardTint: "",
+                "bg-[#ff7a59]/10 text-[#d94e28] dark:text-[#ff8f73] border-[#ff7a59]/20",
               valueColor: "text-slate-900 dark:text-white",
               blackVal: fleet?.smartbox_hitam.total ?? 0,
               whiteVal: fleet?.smartbox_putih.total ?? 0,
-              subNumColor: "text-slate-900 dark:text-white",
-              hoverBorder: "hover:border-blue-500/40",
+              subNumColor: "text-slate-800 dark:text-slate-100",
+              hoverBorder: "hover:border-slate-300 dark:hover:border-slate-700",
               href: null as string | null,
             },
             {
               title: "Device Online",
               value: onlineCount,
               badge: `${onlinePct}%`,
-              dotClass: "bg-[#00c875] animate-pulse",
+              dotClass: "bg-emerald-500 animate-pulse",
               badgeClass:
-                "bg-emerald-500/15 text-[#00a862] dark:text-[#00c875] border-emerald-500/25",
-              accentBorder: "border-l-[#00c875]",
-              cardTint: "bg-gradient-to-r from-emerald-500/[0.04] to-transparent",
-              valueColor: "text-[#00a862] dark:text-[#00c875]",
+                "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+              valueColor: "text-emerald-600 dark:text-emerald-400",
               blackVal: fleet?.smartbox_hitam.online ?? 0,
               whiteVal: fleet?.smartbox_putih.online ?? 0,
-              subNumColor: "text-[#00a862] dark:text-[#00c875]",
-              hoverBorder: "hover:border-emerald-500/50",
+              subNumColor: "text-emerald-600 dark:text-emerald-400",
+              hoverBorder: "hover:border-emerald-500/40 dark:hover:border-emerald-500/40",
               href: "/system-health?status=Online",
             },
             {
@@ -101,16 +128,14 @@ export default function OverviewPage() {
                 totalGateways > 0
                   ? `${((offlineCount / totalGateways) * 100).toFixed(1)}%`
                   : "0%",
-              dotClass: "bg-[#e2445c]",
+              dotClass: "bg-rose-500",
               badgeClass:
-                "bg-rose-500/15 text-[#e2445c] border-rose-500/25",
-              accentBorder: "border-l-[#e2445c]",
-              cardTint: "bg-gradient-to-r from-rose-500/[0.04] to-transparent",
-              valueColor: "text-[#e2445c]",
+                "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
+              valueColor: offlineCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white",
               blackVal: fleet?.smartbox_hitam.offline ?? 0,
               whiteVal: fleet?.smartbox_putih.offline ?? 0,
-              subNumColor: "text-[#e2445c]",
-              hoverBorder: "hover:border-rose-500/50",
+              subNumColor: offlineCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-500 dark:text-slate-400",
+              hoverBorder: "hover:border-rose-500/40 dark:hover:border-rose-500/40",
               href: null as string | null,
               onClick: () => openDetailModal("offline", "Offline Devices Detail"),
             },
@@ -119,45 +144,45 @@ export default function OverviewPage() {
               <div className="flex items-center justify-between gap-4">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className={`size-2 rounded-full shrink-0 ${card.dotClass}`} />
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                    <span className={`size-2.5 rounded-full shrink-0 ${card.dotClass}`} />
+                    <span className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">
                       {card.title}
                     </span>
                     {card.badge && (
                       <span
-                        className={`text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-md border shrink-0 ${card.badgeClass}`}
+                        className={`text-xs font-bold font-mono px-2 py-0.5 rounded-full border shrink-0 ${card.badgeClass}`}
                       >
                         {card.badge}
                       </span>
                     )}
                   </div>
                   <div
-                    className={`text-3xl font-black tracking-tight mt-1.5 leading-none font-mono tabular-nums ${card.valueColor}`}
+                    className={`text-3xl font-bold tracking-tight mt-2.5 leading-none font-mono tabular-nums ${card.valueColor}`}
                   >
                     {card.value.toLocaleString()}
                   </div>
                 </div>
 
-                <div className="pl-3.5 border-l border-slate-200/80 dark:border-slate-800 space-y-1.5 shrink-0 min-w-[136px]">
+                <div className="pl-3.5 border-l border-slate-100 dark:border-slate-800/80 space-y-1.5 shrink-0 min-w-[136px]">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-semibold">
-                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-100 dark:bg-slate-800/90">
                         <SmartBoxIllustration isWhite={false} className="w-5 h-auto" />
                       </span>
                       <span>Black</span>
                     </span>
-                    <strong className={`text-base font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                    <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumColor}`}>
                       {card.blackVal.toLocaleString()}
                     </strong>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-semibold">
-                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
+                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-100 dark:bg-slate-800/90">
                         <SmartBoxIllustration isWhite={true} className="w-5 h-auto" />
                       </span>
                       <span>White</span>
                     </span>
-                    <strong className={`text-base font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                    <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumColor}`}>
                       {card.whiteVal.toLocaleString()}
                     </strong>
                   </div>
@@ -165,7 +190,7 @@ export default function OverviewPage() {
               </div>
             );
 
-            const baseClass = `bg-white dark:bg-[#0a1224] ${card.cardTint} border border-slate-200 dark:border-slate-800/90 border-l-4 ${card.accentBorder} ${card.hoverBorder} rounded-2xl px-4 py-3.5 shadow-xs transition-all`;
+            const baseClass = `bg-white dark:bg-[#0a1224] border border-slate-200/80 dark:border-slate-800/90 ${card.hoverBorder} rounded-2xl px-4.5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all`;
 
             if ("onClick" in card && card.onClick) {
               return (
@@ -207,7 +232,7 @@ export default function OverviewPage() {
             totalDevices={onlineCount}
             fleetTotal={totalGateways}
             offlineCount={fleet?.offline_by_cause?.system ?? 0}
-            offlineLabel="— Power / Agent / Sudden"
+            offlineLabel="Power / Agent / Sudden"
             offlineCategory="offline_system"
             offlineModalTitle="Offline — System / Power / Sudden"
             totalLabel="online"
@@ -248,7 +273,7 @@ export default function OverviewPage() {
             totalDevices={onlineCount}
             fleetTotal={totalGateways}
             offlineCount={fleet?.offline_by_cause?.cellular ?? 0}
-            offlineLabel="— Signal / SIM / Modem"
+            offlineLabel="Signal / SIM / Modem"
             offlineCategory="offline_cellular"
             offlineModalTitle="Offline — Cellular / Network"
             totalLabel="online"
@@ -288,7 +313,7 @@ export default function OverviewPage() {
             title="DVR & Recording"
             subtitle="Device ↔ DVR ↔ Recording"
             icon={<Video className="size-4" />}
-            iconClass="bg-orange-500/10 text-[#fdab3d]"
+            iconClass="bg-[#ff7a59]/10 text-[#ff7a59]"
             detailHref="/dvr-recording"
             headlinePct={dvrRecordingPct}
             headlineLabel="Recording Active"
@@ -337,10 +362,10 @@ export default function OverviewPage() {
         {/* ========================================================= */}
         {/* 3. SUMMARY PER CLIENT (CLEAN TABULAR LAYOUT)              */}
         {/* ========================================================= */}
-        <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 rounded-2xl p-5 shadow-xs">
+        <div className="bg-white dark:bg-[#0a1224] border border-slate-200/80 dark:border-slate-800/90 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between pb-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="size-9 rounded-xl bg-blue-500/10 text-[#0073ea] flex items-center justify-center">
+              <div className="size-9 rounded-xl bg-[#ff7a59]/10 text-[#ff7a59] flex items-center justify-center">
                 <Building2 className="size-4" />
               </div>
               <div>
@@ -354,82 +379,68 @@ export default function OverviewPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800">
+          <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-slate-800">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                {/* Row 1: Color-Coded Module Group Headers */}
-                <tr className="text-[10px] font-bold uppercase tracking-wider">
+                {/* Row 1: Soft Warm-Harmonized Module Group Headers */}
+                <tr className="text-[10px] font-semibold uppercase tracking-wider">
                   <th
                     rowSpan={2}
-                    className="py-2.5 px-4 text-left bg-slate-100 dark:bg-[#0e1628] text-slate-600 dark:text-slate-300 border-r-2 border-r-slate-300 dark:border-r-slate-700 border-b border-slate-200 dark:border-slate-800 align-middle"
+                    className="py-2.5 px-4 text-left bg-slate-50/90 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border-r border-slate-200/80 dark:border-slate-800 border-b border-slate-200/80 dark:border-slate-800 align-middle"
                   >
                     Client
                   </th>
                   <th
                     colSpan={3}
-                    className="py-2 px-3 text-center bg-[#edf4ff] dark:bg-[#0c1e3d] text-blue-900 dark:text-blue-200 border-r-2 border-r-blue-300 dark:border-r-blue-700 border-b border-b-blue-200 dark:border-b-blue-800/60"
+                    className="py-2 px-3 text-center bg-[#fff4f0] dark:bg-[#ff7a59]/12 text-[#c2410c] dark:text-[#ffa38a] border-r border-slate-200/80 dark:border-slate-800 border-b border-[#ff7a59]/15 dark:border-[#ff7a59]/20"
                   >
                     Devices
                   </th>
                   <th
                     colSpan={2}
-                    className="py-2 px-3 text-center bg-[#e6fbf5] dark:bg-[#062422] text-teal-900 dark:text-teal-200 border-r-2 border-r-teal-300 dark:border-r-teal-700 border-b border-b-teal-200 dark:border-b-teal-800/60"
+                    className="py-2 px-3 text-center bg-emerald-50/75 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border-r border-slate-200/80 dark:border-slate-800 border-b border-emerald-200/60 dark:border-emerald-500/20"
                   >
                     System Health
                   </th>
                   <th
                     colSpan={2}
-                    className="py-2 px-3 text-center bg-[#edf0ff] dark:bg-[#12132e] text-indigo-950 dark:text-indigo-200 border-r-2 border-r-indigo-300 dark:border-r-indigo-700 border-b border-b-indigo-200 dark:border-b-indigo-800/60"
+                    className="py-2 px-3 text-center bg-teal-50/75 dark:bg-teal-500/10 text-teal-800 dark:text-teal-300 border-r border-slate-200/80 dark:border-slate-800 border-b border-teal-200/60 dark:border-teal-500/20"
                   >
                     Cellular
                   </th>
                   <th
                     colSpan={3}
-                    className="py-2 px-3 text-center bg-[#fff8eb] dark:bg-[#261a08] text-amber-950 dark:text-amber-200 border-b border-b-amber-200 dark:border-b-amber-800/60"
+                    className="py-2 px-3 text-center bg-amber-50/80 dark:bg-amber-500/10 text-amber-800 dark:text-amber-300 border-b border-amber-200/60 dark:border-amber-500/20"
                   >
                     DVR &amp; Recording
                   </th>
                 </tr>
 
                 {/* Row 2: Sub-column Headers */}
-                <tr className="text-[10px] font-bold uppercase tracking-wider border-b border-slate-200 dark:border-slate-800">
-                  <th className="py-2 px-3 text-right bg-blue-50/70 dark:bg-blue-500/[0.07] text-slate-600 dark:text-slate-300">
-                    Total
-                  </th>
-                  <th className="py-2 px-3 text-right bg-blue-50/70 dark:bg-blue-500/[0.07] text-slate-600 dark:text-slate-300">
-                    Online
-                  </th>
-                  <th className="py-2 px-3 text-right bg-blue-50/70 dark:bg-blue-500/[0.07] text-slate-600 dark:text-slate-300 border-r-2 border-r-blue-300 dark:border-r-blue-700">
+                <tr className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-slate-800">
+                  <th className="py-2 px-3 text-right bg-[#fff9f6] dark:bg-[#ff7a59]/[0.05]">Total</th>
+                  <th className="py-2 px-3 text-right bg-[#fff9f6] dark:bg-[#ff7a59]/[0.05]">Online</th>
+                  <th className="py-2 px-3 text-right bg-[#fff9f6] dark:bg-[#ff7a59]/[0.05] border-r border-slate-200/80 dark:border-slate-800">
                     Offline
                   </th>
 
-                  <th className="py-2 px-3 text-right bg-teal-50/70 dark:bg-teal-500/[0.07] text-slate-600 dark:text-slate-300">
-                    Healthy
-                  </th>
-                  <th className="py-2 px-3 text-right bg-teal-50/70 dark:bg-teal-500/[0.07] text-slate-600 dark:text-slate-300 border-r-2 border-r-teal-300 dark:border-r-teal-700">
+                  <th className="py-2 px-3 text-right bg-emerald-50/35 dark:bg-emerald-500/[0.04]">Healthy</th>
+                  <th className="py-2 px-3 text-right bg-emerald-50/35 dark:bg-emerald-500/[0.04] border-r border-slate-200/80 dark:border-slate-800">
                     HW Issue
                   </th>
 
-                  <th className="py-2 px-3 text-right bg-indigo-50/70 dark:bg-indigo-500/[0.07] text-slate-600 dark:text-slate-300">
-                    Connected
-                  </th>
-                  <th className="py-2 px-3 text-right bg-indigo-50/70 dark:bg-indigo-500/[0.07] text-slate-600 dark:text-slate-300 border-r-2 border-r-indigo-300 dark:border-r-indigo-700">
+                  <th className="py-2 px-3 text-right bg-teal-50/35 dark:bg-teal-500/[0.04]">Connected</th>
+                  <th className="py-2 px-3 text-right bg-teal-50/35 dark:bg-teal-500/[0.04] border-r border-slate-200/80 dark:border-slate-800">
                     Issue
                   </th>
 
-                  <th className="py-2 px-3 text-right bg-amber-50/70 dark:bg-amber-500/[0.07] text-slate-600 dark:text-slate-300">
-                    Recording
-                  </th>
-                  <th className="py-2 px-3 text-right bg-amber-50/70 dark:bg-amber-500/[0.07] text-slate-600 dark:text-slate-300">
-                    Not Rec
-                  </th>
-                  <th className="py-2 px-3 text-right bg-amber-50/70 dark:bg-amber-500/[0.07] text-slate-600 dark:text-slate-300">
-                    DVR Down
-                  </th>
+                  <th className="py-2 px-3 text-right bg-amber-50/40 dark:bg-amber-500/[0.04]">Recording</th>
+                  <th className="py-2 px-3 text-right bg-amber-50/40 dark:bg-amber-500/[0.04]">Not Rec</th>
+                  <th className="py-2 px-3 text-right bg-amber-50/40 dark:bg-amber-500/[0.04]">DVR Down</th>
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-slate-200/70 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                 {clientsSummary.map((c) => {
                   const healthNormal = c.health_normal ?? c.online;
                   const healthIssue = c.health_issue ?? 0;
@@ -440,136 +451,136 @@ export default function OverviewPage() {
                   return (
                     <tr
                       key={c.name}
-                      className="text-[13px] hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                      className="text-[13px] hover:bg-slate-50/80 dark:hover:bg-slate-800/35 transition-colors"
                     >
-                      <td className="py-3 px-4 font-bold text-slate-900 dark:text-white border-r-2 border-r-slate-300 dark:border-r-slate-700">
+                      <td className="py-3 px-4 font-semibold text-slate-900 dark:text-white border-r border-slate-200/70 dark:border-slate-800">
                         {c.name}
                       </td>
 
                       {/* Devices */}
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums text-slate-800 dark:text-slate-100 bg-blue-500/[0.02] dark:bg-blue-500/[0.03]">
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-white bg-[#ff7a59]/[0.015] dark:bg-[#ff7a59]/[0.02]">
                         {c.total}
                       </td>
                       <td
-                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-blue-500/[0.02] dark:bg-blue-500/[0.03] ${
+                        className={`py-3 px-3 text-right font-mono font-semibold tabular-nums bg-[#ff7a59]/[0.015] dark:bg-[#ff7a59]/[0.02] ${
                           c.online > 0
-                            ? "text-emerald-600 dark:text-[#00c875]"
-                            : "text-slate-400 dark:text-slate-600"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-slate-300 dark:text-slate-700 font-normal"
                         }`}
                       >
                         {c.online}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-blue-500/[0.02] dark:bg-blue-500/[0.03] border-r-2 border-r-blue-300 dark:border-r-blue-700">
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums bg-[#ff7a59]/[0.015] dark:bg-[#ff7a59]/[0.02] border-r border-slate-200/70 dark:border-slate-800">
                         {c.offline > 0 ? (
                           <button
                             type="button"
                             onClick={() =>
                               openDetailModal("offline", `${c.name} — Offline Devices`, c.name)
                             }
-                            className="text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/60 hover:decoration-rose-600 underline-offset-4 cursor-pointer"
+                            className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-colors cursor-pointer"
                             title={`Click to view ${c.name} offline devices`}
                           >
                             {c.offline}
                           </button>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                          <span className="text-slate-300 dark:text-slate-700 font-normal">0</span>
                         )}
                       </td>
 
                       {/* System Health */}
                       <td
-                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-teal-500/[0.02] dark:bg-teal-500/[0.03] ${
+                        className={`py-3 px-3 text-right font-mono font-semibold tabular-nums bg-emerald-500/[0.015] dark:bg-emerald-500/[0.02] ${
                           healthNormal > 0
-                            ? "text-emerald-600 dark:text-[#00c875]"
-                            : "text-slate-400 dark:text-slate-600"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-slate-300 dark:text-slate-700 font-normal"
                         }`}
                       >
                         {healthNormal}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-teal-500/[0.02] dark:bg-teal-500/[0.03] border-r-2 border-r-teal-300 dark:border-r-teal-700">
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums bg-emerald-500/[0.015] dark:bg-emerald-500/[0.02] border-r border-slate-200/70 dark:border-slate-800">
                         {healthIssue > 0 ? (
                           <button
                             type="button"
                             onClick={() =>
                               openDetailModal("hardware_issue", `${c.name} — Hardware Issues`, c.name)
                             }
-                            className="text-amber-600 dark:text-[#fdab3d] underline decoration-amber-400/60 hover:decoration-amber-600 underline-offset-4 cursor-pointer"
+                            className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
                             title={`Click to view ${c.name} hardware issues`}
                           >
                             {healthIssue}
                           </button>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                          <span className="text-slate-300 dark:text-slate-700 font-normal">0</span>
                         )}
                       </td>
 
                       {/* Cellular */}
                       <td
-                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-indigo-500/[0.02] dark:bg-indigo-500/[0.03] ${
+                        className={`py-3 px-3 text-right font-mono font-semibold tabular-nums bg-teal-500/[0.015] dark:bg-teal-500/[0.02] ${
                           c.sim_ready > 0
-                            ? "text-sky-600 dark:text-[#00d2ff]"
-                            : "text-slate-400 dark:text-slate-600"
+                            ? "text-teal-600 dark:text-teal-400"
+                            : "text-slate-300 dark:text-slate-700 font-normal"
                         }`}
                       >
                         {c.sim_ready}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-indigo-500/[0.02] dark:bg-indigo-500/[0.03] border-r-2 border-r-indigo-300 dark:border-r-indigo-700">
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums bg-teal-500/[0.015] dark:bg-teal-500/[0.02] border-r border-slate-200/70 dark:border-slate-800">
                         {simIssue > 0 ? (
                           <button
                             type="button"
                             onClick={() =>
                               openDetailModal("cellular_issue", `${c.name} — Cellular Issue`, c.name)
                             }
-                            className="text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/60 hover:decoration-rose-600 underline-offset-4 cursor-pointer"
+                            className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-colors cursor-pointer"
                             title={`Click to view ${c.name} cellular issues`}
                           >
                             {simIssue}
                           </button>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                          <span className="text-slate-300 dark:text-slate-700 font-normal">0</span>
                         )}
                       </td>
 
                       {/* DVR & Recording */}
                       <td
-                        className={`py-3 px-3 text-right font-mono font-bold tabular-nums bg-amber-500/[0.02] dark:bg-amber-500/[0.03] ${
+                        className={`py-3 px-3 text-right font-mono font-semibold tabular-nums bg-amber-500/[0.015] dark:bg-amber-500/[0.02] ${
                           c.recording_active > 0
-                            ? "text-emerald-600 dark:text-[#00c875]"
-                            : "text-slate-400 dark:text-slate-600"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-slate-300 dark:text-slate-700 font-normal"
                         }`}
                       >
                         {c.recording_active}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-amber-500/[0.02] dark:bg-amber-500/[0.03]">
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums bg-amber-500/[0.015] dark:bg-amber-500/[0.02]">
                         {dvrNotRec > 0 ? (
                           <button
                             type="button"
                             onClick={() =>
                               openDetailModal("dvr_not_recording", `${c.name} — Not Recording`, c.name)
                             }
-                            className="text-amber-600 dark:text-[#fdab3d] underline decoration-amber-400/60 hover:decoration-amber-600 underline-offset-4 cursor-pointer"
+                            className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition-colors cursor-pointer"
                             title={`Click to view ${c.name} not recording devices`}
                           >
                             {dvrNotRec}
                           </button>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                          <span className="text-slate-300 dark:text-slate-700 font-normal">0</span>
                         )}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold tabular-nums bg-amber-500/[0.02] dark:bg-amber-500/[0.03]">
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums bg-amber-500/[0.015] dark:bg-amber-500/[0.02]">
                         {dvrDisc > 0 ? (
                           <button
                             type="button"
                             onClick={() =>
                               openDetailModal("dvr_disconnected", `${c.name} — DVR Disconnected`, c.name)
                             }
-                            className="text-rose-600 dark:text-[#e2445c] underline decoration-rose-400/60 hover:decoration-rose-600 underline-offset-4 cursor-pointer"
+                            className="inline-flex items-center justify-center min-w-[28px] px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 hover:bg-rose-500/20 transition-colors cursor-pointer"
                             title={`Click to view ${c.name} disconnected DVRs`}
                           >
                             {dvrDisc}
                           </button>
                         ) : (
-                          <span className="text-slate-400 dark:text-slate-600">0</span>
+                          <span className="text-slate-300 dark:text-slate-700 font-normal">0</span>
                         )}
                       </td>
                     </tr>
