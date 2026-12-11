@@ -98,13 +98,17 @@ export default function OverviewPage() {
               value: totalGateways,
               badge: null as string | null,
               dotClass: "bg-[#ff7a59]",
+              surfaceClass:
+                "bg-[#fff5f0] dark:bg-[#ff7a59]/[0.12] border-[#ff7a59]/50 dark:border-[#ff7a59]/50",
+              hoverClass: "",
+              titleClass: "text-[#9a3412] dark:text-[#ffb49e]",
               badgeClass:
-                "bg-[#ff7a59]/10 text-[#d94e28] dark:text-[#ff8f73] border-[#ff7a59]/20",
-              valueColor: "text-slate-900 dark:text-white",
+                "bg-[#ff7a59]/15 text-[#c2410c] dark:text-[#ffa38a] border-[#ff7a59]/25",
+              valueClass: "text-[#c2410c] dark:text-white",
+              subNumClass: "text-[#9a3412] dark:text-slate-100",
+              dividerClass: "border-[#ff7a59]/15 dark:border-[#ff7a59]/20",
               blackVal: fleet?.smartbox_hitam.total ?? 0,
               whiteVal: fleet?.smartbox_putih.total ?? 0,
-              subNumColor: "text-slate-800 dark:text-slate-100",
-              hoverBorder: "hover:border-slate-300 dark:hover:border-slate-700",
               href: null as string | null,
             },
             {
@@ -112,13 +116,17 @@ export default function OverviewPage() {
               value: onlineCount,
               badge: `${onlinePct}%`,
               dotClass: "bg-emerald-500 animate-pulse",
+              surfaceClass:
+                "bg-emerald-50/85 dark:bg-emerald-500/[0.11] border-emerald-400/70 dark:border-emerald-500/50",
+              hoverClass: "hover:border-emerald-500 dark:hover:border-emerald-400 hover:shadow-xs",
+              titleClass: "text-emerald-900 dark:text-emerald-200",
               badgeClass:
-                "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
-              valueColor: "text-emerald-600 dark:text-emerald-400",
+                "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/25",
+              valueClass: "text-emerald-600 dark:text-emerald-400",
+              subNumClass: "text-emerald-700 dark:text-emerald-400",
+              dividerClass: "border-emerald-200/70 dark:border-emerald-500/20",
               blackVal: fleet?.smartbox_hitam.online ?? 0,
               whiteVal: fleet?.smartbox_putih.online ?? 0,
-              subNumColor: "text-emerald-600 dark:text-emerald-400",
-              hoverBorder: "hover:border-emerald-500/40 dark:hover:border-emerald-500/40",
               href: "/system-health?status=Online",
             },
             {
@@ -129,13 +137,17 @@ export default function OverviewPage() {
                   ? `${((offlineCount / totalGateways) * 100).toFixed(1)}%`
                   : "0%",
               dotClass: "bg-rose-500",
+              surfaceClass:
+                "bg-rose-50/85 dark:bg-rose-500/[0.11] border-rose-400/70 dark:border-rose-500/50",
+              hoverClass: "hover:border-rose-500 dark:hover:border-rose-400 hover:shadow-xs",
+              titleClass: "text-rose-900 dark:text-rose-200",
               badgeClass:
-                "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
-              valueColor: offlineCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white",
+                "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/25",
+              valueClass: "text-rose-600 dark:text-rose-400",
+              subNumClass: "text-rose-700 dark:text-rose-400",
+              dividerClass: "border-rose-200/70 dark:border-rose-500/20",
               blackVal: fleet?.smartbox_hitam.offline ?? 0,
               whiteVal: fleet?.smartbox_putih.offline ?? 0,
-              subNumColor: offlineCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-slate-500 dark:text-slate-400",
-              hoverBorder: "hover:border-rose-500/40 dark:hover:border-rose-500/40",
               href: null as string | null,
               onClick: () => openDetailModal("offline", "Offline Devices Detail"),
             },
@@ -145,7 +157,7 @@ export default function OverviewPage() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className={`size-2.5 rounded-full shrink-0 ${card.dotClass}`} />
-                    <span className="text-sm font-bold text-slate-700 dark:text-slate-200 truncate">
+                    <span className={`text-sm font-bold truncate ${card.titleClass}`}>
                       {card.title}
                     </span>
                     {card.badge && (
@@ -157,32 +169,32 @@ export default function OverviewPage() {
                     )}
                   </div>
                   <div
-                    className={`text-3xl font-bold tracking-tight mt-2.5 leading-none font-mono tabular-nums ${card.valueColor}`}
+                    className={`text-3xl font-bold tracking-tight mt-2.5 leading-none font-mono tabular-nums ${card.valueClass}`}
                   >
                     {card.value.toLocaleString()}
                   </div>
                 </div>
 
-                <div className="pl-3.5 border-l border-slate-100 dark:border-slate-800/80 space-y-1.5 shrink-0 min-w-[136px]">
+                <div className={`pl-3.5 border-l ${card.dividerClass} space-y-1.5 shrink-0 min-w-[136px]`}>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-100 dark:bg-slate-800/90">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-medium">
+                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-white/85 dark:bg-slate-900/60 border border-black/5 dark:border-white/10">
                         <SmartBoxIllustration isWhite={false} className="w-5 h-auto" />
                       </span>
                       <span>Black</span>
                     </span>
-                    <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumColor}`}>
+                    <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumClass}`}>
                       {card.blackVal.toLocaleString()}
                     </strong>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 font-medium">
-                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-slate-100 dark:bg-slate-800/90">
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-medium">
+                      <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-white/85 dark:bg-slate-900/60 border border-black/5 dark:border-white/10">
                         <SmartBoxIllustration isWhite={true} className="w-5 h-auto" />
                       </span>
                       <span>White</span>
                     </span>
-                    <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumColor}`}>
+                    <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumClass}`}>
                       {card.whiteVal.toLocaleString()}
                     </strong>
                   </div>
@@ -190,7 +202,7 @@ export default function OverviewPage() {
               </div>
             );
 
-            const baseClass = `bg-white dark:bg-[#0a1224] border border-slate-200/80 dark:border-slate-800/90 ${card.hoverBorder} rounded-2xl px-4.5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all`;
+            const baseClass = `${card.surfaceClass} ${card.hoverClass} border-2 rounded-2xl px-4.5 py-4 transition-all`;
 
             if ("onClick" in card && card.onClick) {
               return (
