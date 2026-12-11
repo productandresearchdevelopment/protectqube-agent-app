@@ -5,6 +5,7 @@ import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
 import {
   parseReportDateRangeMonths,
   extractMonthKeyFromDateStr,
+  filterAndClipEventsForDay,
 } from "@/utils/reportMonthRange";
 import {
   FileSpreadsheet,
@@ -983,42 +984,30 @@ export const CellularReportDetailCard: React.FC<
     let list = metricMatchedEvents;
 
     if (selectedBarDay !== null) {
-      const dayNumStr =
-        selectedBarDay < 10 ? `0${selectedBarDay}` : `${selectedBarDay}`;
-      const prefix = `${dayNumStr} ${periodInfo.monthStr}`;
-      const mIdx = MONTH_NAMES.findIndex(
-        (m) => m.toLowerCase() === periodInfo.monthStr.toLowerCase(),
-      );
-      const mNum = mIdx !== -1 ? String(mIdx + 1).padStart(2, "0") : "11";
-      const isoPrefix = `${periodInfo.yearStr}-${mNum}-${dayNumStr}`;
-      const year = Number(periodInfo.yearStr) || new Date().getFullYear();
-      const dStart = new Date(year, mIdx, selectedBarDay, 0, 0, 0);
-      const dEnd = new Date(year, mIdx, selectedBarDay, 23, 59, 59, 999);
-
-      list = list.filter((ev) => {
-        const trimmed = (ev.start_time || "").trim();
-        const startMatches =
-          trimmed.startsWith(isoPrefix) ||
-          trimmed.startsWith(prefix) ||
-          trimmed.startsWith(`${selectedBarDay} ${periodInfo.monthStr}`) ||
-          (ev.date_str &&
-            (ev.date_str === isoPrefix || ev.date_str.startsWith(prefix)));
-        if (startMatches) return true;
-        if (
-          ev.end_time &&
-          ev.end_time !== "-" &&
-          !ev.end_time.toLowerCase().includes("present")
-        ) {
-          const st = new Date(trimmed.replace(" ", "T"));
-          const et = new Date(ev.end_time.trim().replace(" ", "T"));
-          if (!isNaN(st.getTime()) && !isNaN(et.getTime())) {
-            return (
-              st.getTime() < dEnd.getTime() && et.getTime() > dStart.getTime()
-            );
-          }
-        }
-        return false;
-      });
+      if (activeMonth) {
+        list = filterAndClipEventsForDay(list, selectedBarDay, activeMonth);
+      } else {
+        const dayNumStr =
+          selectedBarDay < 10 ? `0${selectedBarDay}` : `${selectedBarDay}`;
+        const prefix = `${dayNumStr} ${periodInfo.monthStr}`;
+        const mIdx = MONTH_NAMES.findIndex(
+          (m) => m.toLowerCase() === periodInfo.monthStr.toLowerCase(),
+        );
+        const mNum = mIdx !== -1 ? String(mIdx + 1).padStart(2, "0") : "11";
+        const isoPrefix = `${periodInfo.yearStr}-${mNum}-${dayNumStr}`;
+        list = list.filter((ev) => {
+          const trimmed = (ev.start_time || "").trim();
+          return (
+            trimmed.startsWith(isoPrefix) ||
+            trimmed.startsWith(prefix) ||
+            trimmed.startsWith(`${selectedBarDay} ${periodInfo.monthStr}`) ||
+            Boolean(
+              ev.date_str &&
+                (ev.date_str === isoPrefix || ev.date_str.startsWith(prefix)),
+            )
+          );
+        });
+      }
     } else if (selectedEventDate !== "ALL") {
       list = list.filter((ev) => {
         const trimmed = (ev.start_time || "").trim();
@@ -1062,6 +1051,7 @@ export const CellularReportDetailCard: React.FC<
     metricMatchedEvents,
     selectedEventDate,
     selectedBarDay,
+    activeMonth,
     periodInfo.monthStr,
     periodInfo.yearStr,
   ]);

@@ -5,7 +5,7 @@ import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
 import {
   parseReportDateRangeMonths,
   extractMonthKeyFromDateStr,
-  matchesEventDateInMonth,
+  filterAndClipEventsForDay,
 } from "@/utils/reportMonthRange";
 import {
   Calendar,
@@ -407,11 +407,12 @@ export function DVRReportDetailCard({
   const visibleEvents = useMemo(() => {
     const base = activeTab === "cpu_dvr" ? cpuDvrEvents : recEvents;
     if (selectedDay === null) return base;
+    if (activeMonth) {
+      return filterAndClipEventsForDay(base, selectedDay, activeMonth);
+    }
     return base.filter((ev) => {
       const ds = String(ev.date_str || ev.start_time || "");
-      return activeMonth
-        ? matchesEventDateInMonth(ds, selectedDay, activeMonth)
-        : ds.slice(8, 10) === String(selectedDay).padStart(2, "0");
+      return ds.slice(8, 10) === String(selectedDay).padStart(2, "0");
     });
   }, [activeTab, cpuDvrEvents, recEvents, selectedDay, activeMonth]);
 

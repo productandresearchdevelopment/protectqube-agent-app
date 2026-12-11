@@ -5,7 +5,7 @@ import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
 import {
   parseReportDateRangeMonths,
   extractMonthKeyFromDateStr,
-  matchesEventDateInMonth,
+  filterAndClipEventsForDay,
 } from "@/utils/reportMonthRange";
 import {
   Calendar,
@@ -375,11 +375,12 @@ export function SLAReportDetailCard({
   const filteredEvents = useMemo(() => {
     const list = eventsByPillar[activeTab] || [];
     if (selectedDay === null) return list;
+    if (activeMonth) {
+      return filterAndClipEventsForDay(list, selectedDay, activeMonth);
+    }
     return list.filter((ev) => {
       const ds = ev.date_str || (ev.start_time || "").slice(0, 10);
-      return activeMonth
-        ? matchesEventDateInMonth(ds, selectedDay, activeMonth)
-        : ds.endsWith(`-${String(selectedDay).padStart(2, "0")}`);
+      return ds.endsWith(`-${String(selectedDay).padStart(2, "0")}`);
     });
   }, [eventsByPillar, activeTab, selectedDay, activeMonth]);
 

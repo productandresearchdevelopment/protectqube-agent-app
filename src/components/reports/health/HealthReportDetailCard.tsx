@@ -5,7 +5,7 @@ import { MonthSwitcher } from "@/components/reports/MonthSwitcher";
 import {
   parseReportDateRangeMonths,
   extractMonthKeyFromDateStr,
-  matchesEventDateInMonth,
+  filterAndClipEventsForDay,
 } from "@/utils/reportMonthRange";
 import {
   Calendar,
@@ -807,11 +807,12 @@ export function HealthReportDetailCard({
   const filteredEvents = useMemo(() => {
     const all = d?.events || [];
     if (selectedDay === null) return all;
+    if (activeMonth) {
+      return filterAndClipEventsForDay(all, selectedDay, activeMonth);
+    }
     return all.filter((ev) => {
       const ds = ev.date_str || (ev.start_time || "").slice(0, 10);
-      return activeMonth
-        ? matchesEventDateInMonth(ds, selectedDay, activeMonth)
-        : ds.endsWith(`-${String(selectedDay).padStart(2, "0")}`);
+      return ds.endsWith(`-${String(selectedDay).padStart(2, "0")}`);
     });
   }, [d?.events, selectedDay, activeMonth]);
 

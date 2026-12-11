@@ -176,3 +176,158 @@ export function matchesEventDateInMonth(
     s.toLowerCase().startsWith(dmPad.toLowerCase())
   );
 }
+
+const WIB_OFFSET_MS = 7 * 3600 * 1000;
+
+function parseWibTimestampMs(raw?: string | null): number | null {
+  const s = (raw || "").trim();
+  if (!s) return null;
+
+  // ISO: YYYY-MM-DD HH:MM(:SS)? or YYYY-MM-DDTHH:MM(:SS)?
+  const iso = s.match(
+    /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/,
+  );
+  if (iso) {
+    const y = Number(iso[1]);
+    const mo = Number(iso[2]) - 1;
+    const d = Number(iso[3]);
+    const hh = iso[4] !== undefined ? Number(iso[4]) : 0;
+    const mm = iso[5] !== undefined ? Number(iso[5]) : 0;
+    const ss = iso[6] !== undefined ? Number(iso[6]) : 0;
+    return Date.UTC(y, mo, d, hh, mm, ss) - WIB_OFFSET_MS;
+  }
+
+  // DMY: DD Mon YYYY HH:MM(:SS)?
+  const dmy = s.match(
+    /^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/,
+  );
+  if (dmy) {
+    const d = Number(dmy[1]);
+    const mo = MONTH_NAME_TO_INDEX[dmy[2].toLowerCase()];
+    const y = Number(dmy[3]);
+    if (mo !== undefined) {
+      const hh = dmy[4] !== undefined ? Number(dmy[4]) : 0;
+      const mm = dmy[5] !== undefined ? Number(dmy[5]) : 0;
+      const ss = dmy[6] !== undefined ? Number(dmy[6]) : 0;
+      return Date.UTC(y, mo, d, hh, mm, ss) - WIB_OFFSET_MS;
+    }
+  }
+
+  return null;
+}
+
+function formatWibIso(ms: number): string {
+  const wib = new Date(ms + WIB_OFFSET_MS);
+  const y = wib.getUTCFullYear();
+  const mo = String(wib.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(wib.getUTCDate()).padStart(2, "0");
+  const hh = String(wib.getUTCHours()).padStart(2, "0");
+  const mm = String(wib.getUTCMinutes()).padStart(2, "0");
+  const ss = String(wib.getUTCSeconds()).padStart(2, "0");
+  return `${y}-${mo}-${d} ${hh}:${mm}:${ss}`;
+}
+
+function formatClippedDuration(totalMinutes: number): string {
+  const mins = Math.max(1, Math.round(totalMinutes));
+  if (mins >= 1439) return "24h";
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  }
+  return `${mins}m`;
+}
+
+/**
+ * International SLA standard day-scoped incident filter & window clipper:
+ * - Keeps every incident whose [start_time, end_time] interval overlaps the selected WIB day.
+ * - Clips cross-midnight / multi-day incidents to [00:00:00, 23:59:59] (or Now if ongoing today)
+ *   so the daily incident list reconciles 100% with that day's uptime/downtime bar & table.
+ */
+export function filterAndClipEventsForDay<
+  T extends {
+    start_time?: string | null;
+    end_time?: string | null;
+    date_str?: string | null;
+    duration?: string | null;
+    duration_minutes?: number | null;
+    status?: string | null;
+  },
+>(events: T[], dayNum: number, month: ReportMonthOption): T[] {
+  const padDay = String(dayNum).padStart(2, "0");
+  const padMon = String(month.monthIndex + 1).padStart(2, "0");
+  const isoDay = `${month.year}-${padMon}-${padDay}`;
+  const dayStartMs = Date.UTC(month.year, month.monthIndex, dayNum, 0, 0, 0) - WIB_OFFSET_MS;
+  const dayEndMs = Date.UTC(month.year, month.monthIndex, dayNum, 23, 59, 59) - WIB_OFFSET_MS;
+  const nowMs = Date.now();
+  const isSelectedToday = month.todayDay === dayNum;
+
+  const result: T[] = [];
+
+  for (const ev of events) {
+    const stMs =
+      parseWibTimestampMs(ev.start_time) ??
+      parseWibTimestampMs(ev.date_str);
+
+    if (stMs === null) {
+      const ds = String(ev.date_str || ev.start_time || "");
+      if (matchesEventDateInMonth(ds, dayNum, month)) {
+        result.push(ev);
+      }
+      continue;
+    }
+
+    const endRaw = String(ev.end_time || "").trim();
+    const isOngoing =
+      !endRaw ||
+      endRaw === "-" ||
+      /ongoing|now|present/i.test(endRaw) ||
+      String(ev.status || "").toLowerCase() === "active";
+
+    let etMs: number;
+    if (isOngoing) {
+      etMs = Math.max(stMs, nowMs);
+    } else {
+      const parsedEnd = parseWibTimestampMs(endRaw);
+      if (parsedEnd !== null) {
+        etMs = Math.max(stMs, parsedEnd);
+      } else {
+        const durFallbackMin = Number(ev.duration_minutes || 1);
+        etMs = stMs + Math.max(1, durFallbackMin) * 60_000;
+      }
+    }
+
+    // Check overlap with [dayStartMs, dayEndMs]
+    if (stMs > dayEndMs) continue;
+    if (etMs < dayStartMs) continue;
+    // Exclude an incident that ended right at 00:00:00 of selectedDay
+    if (stMs < dayStartMs && etMs <= dayStartMs) continue;
+
+    // Strictly inside selectedDay -> keep original untouched
+    if (stMs >= dayStartMs && etMs <= dayEndMs) {
+      result.push(ev);
+      continue;
+    }
+
+    // Cross-midnight / multi-day incident -> clip to selectedDay window
+    const clipStartMs = Math.max(stMs, dayStartMs);
+    const effectiveDayCapMs = isOngoing && isSelectedToday ? Math.min(dayEndMs, nowMs) : dayEndMs;
+    const clipEndMs = Math.min(etMs, effectiveDayCapMs);
+    if (clipEndMs < clipStartMs) continue;
+
+    const clipDurMin = Math.max(1, Math.round((clipEndMs - clipStartMs) / 60_000));
+    const clipEndStr =
+      isOngoing && isSelectedToday ? "Now (Ongoing)" : formatWibIso(clipEndMs);
+
+    result.push({
+      ...ev,
+      start_time: formatWibIso(clipStartMs),
+      end_time: clipEndStr,
+      date_str: isoDay,
+      duration: formatClippedDuration(clipDurMin),
+      duration_minutes: clipDurMin,
+    });
+  }
+
+  return result;
+}
