@@ -165,30 +165,30 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
 
   return (
     <div className="space-y-5 pt-1">
-      {/* Row 1: 4 Executive Summary Cards (Overview Theme, clean factual metrics) */}
+      {/* Row 1: 4 Executive Summary Cards (Overview Soft-Tinted Bold Border Style) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
         {/* 1. Overall SLA Availability */}
-        <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 border-l-4 border-l-[#00c875] bg-gradient-to-r from-emerald-500/[0.04] to-transparent rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
+        <div className="bg-emerald-50/85 dark:bg-emerald-500/[0.11] border-2 border-emerald-400/70 dark:border-emerald-500/50 rounded-2xl p-4 flex flex-col justify-between transition-all">
           <div>
             <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full shrink-0 bg-[#00c875]" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+              <span className="size-2.5 rounded-full shrink-0 bg-emerald-500" />
+              <span className="text-sm font-bold text-emerald-900 dark:text-emerald-200 truncate">
                 SLA Uptime Availability
               </span>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
-              <span className="text-3xl font-black tracking-tight leading-none text-[#00a862] dark:text-[#00c875] font-mono tabular-nums">
+              <span className="text-3xl font-bold tracking-tight leading-none text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                 {isLoading ? "--%" : `${overall?.sla_pct ?? 0}%`}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">
+            <p className="text-[11px] text-emerald-800/70 dark:text-emerald-300/70 mt-1">
               Avg uptime across {overall?.total_devices ?? 0} devices
             </p>
           </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-3 pt-2.5 border-t border-emerald-200/70 dark:border-emerald-500/20 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
             <div className="flex items-center justify-between">
               <span>Zero-Downtime Devices</span>
-              <span className="font-mono font-bold text-[#00a862] dark:text-[#00c875] tabular-nums">
+              <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                 {overall ? `${Math.max(0, overall.total_devices - overall.affected_devices)} / ${overall.total_devices}` : "--"}
               </span>
             </div>
@@ -204,27 +204,27 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
         </div>
 
         {/* 2. Downtime Rate */}
-        <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 border-l-4 border-l-[#e2445c] bg-gradient-to-r from-rose-500/[0.04] to-transparent rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
+        <div className="bg-rose-50/85 dark:bg-rose-500/[0.11] border-2 border-rose-400/70 dark:border-rose-500/50 rounded-2xl p-4 flex flex-col justify-between transition-all">
           <div>
             <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full shrink-0 bg-[#e2445c]" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+              <span className="size-2.5 rounded-full shrink-0 bg-rose-500" />
+              <span className="text-sm font-bold text-rose-900 dark:text-rose-200 truncate">
                 Downtime Rate
               </span>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
-              <span className="text-3xl font-black tracking-tight leading-none text-[#e2445c] font-mono tabular-nums">
+              <span className="text-3xl font-bold tracking-tight leading-none text-rose-600 dark:text-rose-400 font-mono tabular-nums">
                 {isLoading ? "--%" : `${overall?.failure_rate_pct ?? 0}%`}
               </span>
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">
+            <p className="text-[11px] text-rose-800/70 dark:text-rose-300/70 mt-1">
               Offline share across {overall?.total_devices ?? 0} devices
             </p>
           </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-3 pt-2.5 border-t border-rose-200/70 dark:border-rose-500/20 space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
             <div className="flex items-center justify-between">
               <span>Devices with Downtime</span>
-              <span className="font-mono font-bold text-[#e2445c] tabular-nums">
+              <span className="font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
                 {overall ? `${overall.affected_devices} / ${overall.total_devices}` : "--"}
               </span>
             </div>
@@ -240,33 +240,33 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
         </div>
 
         {/* 3. Provider Downtime Share (Overall Total on Top, Provider Breakdown Below) */}
-        <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 border-l-4 border-l-[#fdab3d] bg-gradient-to-r from-amber-500/[0.04] to-transparent rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
+        <div className="bg-amber-50/85 dark:bg-amber-500/[0.11] border-2 border-amber-400/70 dark:border-amber-500/50 rounded-2xl p-4 flex flex-col justify-between transition-all">
           <div>
             <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full shrink-0 bg-[#fdab3d]" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+              <span className="size-2.5 rounded-full shrink-0 bg-amber-500" />
+              <span className="text-sm font-bold text-amber-900 dark:text-amber-200 truncate">
                 Provider Downtime Share
               </span>
             </div>
             <div className="mt-2.5 flex items-baseline gap-2">
-              <span className="text-3xl font-black tracking-tight leading-none text-amber-600 dark:text-[#fdab3d] font-mono tabular-nums">
+              <span className="text-3xl font-bold tracking-tight leading-none text-amber-600 dark:text-amber-400 font-mono tabular-nums">
                 {overall ? `${overall.total_downtime_hours.toLocaleString()}h` : "--"}
               </span>
-              <span className="text-[11px] text-slate-400">Total Downtime</span>
+              <span className="text-[11px] text-amber-800/70 dark:text-amber-300/70">Total Downtime</span>
             </div>
           </div>
-          <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-1.5">
+          <div className="mt-2.5 pt-2 border-t border-amber-200/70 dark:border-amber-500/20 space-y-1.5">
             {providers.slice(0, 3).map((p) => (
               <div key={p.provider} className="space-y-0.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-medium text-slate-700 dark:text-slate-300">{p.provider}</span>
-                  <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  <span className="font-mono text-slate-600 dark:text-slate-400 tabular-nums">
                     {p.downtime_hours}h ({p.share_pct}%)
                   </span>
                 </div>
-                <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div className="h-1.5 rounded-full bg-amber-200/60 dark:bg-slate-800 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[#0073ea]"
+                    className="h-full rounded-full bg-amber-500"
                     style={{ width: `${Math.min(100, p.share_pct)}%` }}
                   />
                 </div>
@@ -276,32 +276,32 @@ export const SlaAnalyticsTab: React.FC<SlaAnalyticsTabProps> = ({
         </div>
 
         {/* 4. Reliability (MTBF & MTTR) */}
-        <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800/90 border-l-4 border-l-[#0073ea] bg-gradient-to-r from-blue-500/[0.04] to-transparent rounded-2xl p-4 shadow-2xs flex flex-col justify-between">
+        <div className="bg-[#fff5f0] dark:bg-[#ff7a59]/[0.12] border-2 border-[#ff7a59]/50 dark:border-[#ff7a59]/50 rounded-2xl p-4 flex flex-col justify-between transition-all">
           <div>
             <div className="flex items-center gap-2">
-              <span className="size-2 rounded-full shrink-0 bg-[#0073ea]" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+              <span className="size-2.5 rounded-full shrink-0 bg-[#ff7a59]" />
+              <span className="text-sm font-bold text-[#9a3412] dark:text-[#ffb49e] truncate">
                 Reliability (MTBF &amp; MTTR)
               </span>
             </div>
             <div className="mt-2.5 grid grid-cols-2 gap-3">
               <div>
-                <span className="text-[10px] uppercase font-semibold text-slate-400 block">MTBF</span>
-                <span className="text-2xl font-black tracking-tight leading-none text-[#0073ea] dark:text-[#3894ff] font-mono tabular-nums mt-1 block">
+                <span className="text-[10px] uppercase font-semibold text-[#9a3412]/70 dark:text-[#ffb49e]/70 block">MTBF</span>
+                <span className="text-2xl font-bold tracking-tight leading-none text-[#c2410c] dark:text-[#ff8f73] font-mono tabular-nums mt-1 block">
                   {overall ? formatMtbfFromHours(overall.mtbf_hours) : "--"}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase font-semibold text-slate-400 block">MTTR</span>
-                <span className="text-2xl font-black tracking-tight leading-none text-slate-900 dark:text-white font-mono tabular-nums mt-1 block">
+                <span className="text-[10px] uppercase font-semibold text-[#9a3412]/70 dark:text-[#ffb49e]/70 block">MTTR</span>
+                <span className="text-2xl font-bold tracking-tight leading-none text-slate-900 dark:text-white font-mono tabular-nums mt-1 block">
                   {overall ? formatMttrFromHours(overall.mttr_hours) : "--"}
                 </span>
               </div>
             </div>
           </div>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="mt-3 pt-2.5 border-t border-[#ff7a59]/15 dark:border-[#ff7a59]/20 flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
             <span>Period Incidents:</span>
-            <span className="font-mono font-bold text-slate-800 dark:text-slate-200 tabular-nums">
+            <span className="font-mono font-bold text-[#9a3412] dark:text-slate-100 tabular-nums">
               {overall ? `${overall.total_incidents.toLocaleString()} Events` : "--"}
             </span>
           </div>

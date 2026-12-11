@@ -576,21 +576,24 @@ export default function AnalyticsPage() {
           />
         ) : (
           <>
-            {/* Row 1: 4 Executive KPI Tiles (Overview Style: Total, Online, Offline + Alerts in Range) */}
+            {/* Row 1: 4 Executive KPI Tiles (Overview Soft-Tinted Bold Border Style) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 pt-1">
               {[
                 {
                   title: "Total Devices",
                   value: overview?.total_devices ?? 0,
                   badge: null as string | null,
-                  dotClass: "bg-[#0073ea]",
-                  badgeClass: "bg-blue-500/10 text-[#0073ea] dark:text-[#3894ff] border-blue-500/20",
-                  accentBorder: "border-l-[#0073ea]",
-                  cardTint: "",
-                  valueColor: "text-slate-900 dark:text-white",
+                  dotClass: "bg-[#ff7a59]",
+                  surfaceClass:
+                    "bg-[#fff5f0] dark:bg-[#ff7a59]/[0.12] border-[#ff7a59]/50 dark:border-[#ff7a59]/50",
+                  titleClass: "text-[#9a3412] dark:text-[#ffb49e]",
+                  badgeClass:
+                    "bg-[#ff7a59]/15 text-[#c2410c] dark:text-[#ffa38a] border-[#ff7a59]/25",
+                  valueClass: "text-[#c2410c] dark:text-white",
+                  subNumClass: "text-[#9a3412] dark:text-slate-100",
+                  dividerClass: "border-[#ff7a59]/15 dark:border-[#ff7a59]/20",
                   blackVal: overview?.smartbox_hitam_total ?? 0,
                   whiteVal: overview?.smartbox_putih_total ?? 0,
-                  subNumColor: "text-slate-900 dark:text-white",
                 },
                 {
                   title: "Device Online",
@@ -599,14 +602,17 @@ export default function AnalyticsPage() {
                     overview && overview.total_devices > 0
                       ? `${((overview.online_total / overview.total_devices) * 100).toFixed(1)}%`
                       : "0%",
-                  dotClass: "bg-[#00c875] animate-pulse",
-                  badgeClass: "bg-emerald-500/15 text-[#00a862] dark:text-[#00c875] border-emerald-500/25",
-                  accentBorder: "border-l-[#00c875]",
-                  cardTint: "bg-gradient-to-r from-emerald-500/[0.04] to-transparent",
-                  valueColor: "text-[#00a862] dark:text-[#00c875]",
+                  dotClass: "bg-emerald-500 animate-pulse",
+                  surfaceClass:
+                    "bg-emerald-50/85 dark:bg-emerald-500/[0.11] border-emerald-400/70 dark:border-emerald-500/50",
+                  titleClass: "text-emerald-900 dark:text-emerald-200",
+                  badgeClass:
+                    "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/25",
+                  valueClass: "text-emerald-600 dark:text-emerald-400",
+                  subNumClass: "text-emerald-700 dark:text-emerald-400",
+                  dividerClass: "border-emerald-200/70 dark:border-emerald-500/20",
                   blackVal: overview?.online_hitam ?? 0,
                   whiteVal: overview?.online_putih ?? 0,
-                  subNumColor: "text-[#00a862] dark:text-[#00c875]",
                 },
                 {
                   title: "Device Offline",
@@ -615,31 +621,34 @@ export default function AnalyticsPage() {
                     overview && overview.total_devices > 0
                       ? `${((overview.offline_total / overview.total_devices) * 100).toFixed(1)}%`
                       : "0%",
-                  dotClass: "bg-[#e2445c]",
-                  badgeClass: "bg-rose-500/15 text-[#e2445c] border-rose-500/25",
-                  accentBorder: "border-l-[#e2445c]",
-                  cardTint: "bg-gradient-to-r from-rose-500/[0.04] to-transparent",
-                  valueColor: "text-[#e2445c]",
+                  dotClass: "bg-rose-500",
+                  surfaceClass:
+                    "bg-rose-50/85 dark:bg-rose-500/[0.11] border-rose-400/70 dark:border-rose-500/50",
+                  titleClass: "text-rose-900 dark:text-rose-200",
+                  badgeClass:
+                    "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/25",
+                  valueClass: "text-rose-600 dark:text-rose-400",
+                  subNumClass: "text-rose-700 dark:text-rose-400",
+                  dividerClass: "border-rose-200/70 dark:border-rose-500/20",
                   blackVal: overview?.offline_hitam ?? 0,
                   whiteVal: overview?.offline_putih ?? 0,
-                  subNumColor: "text-[#e2445c]",
                 },
               ].map((card) => (
                 <div
                   key={card.title}
-                  className={`bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 border-l-4 ${card.accentBorder} ${card.cardTint} rounded-2xl px-4 py-3.5 shadow-2xs space-y-2.5`}
+                  className={`${card.surfaceClass} border-2 rounded-2xl px-4 py-3.5 space-y-2.5 transition-all`}
                 >
                   {/* Full-width top header so title NEVER truncates */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className={`size-2 rounded-full shrink-0 ${card.dotClass}`} />
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                      <span className={`size-2.5 rounded-full shrink-0 ${card.dotClass}`} />
+                      <span className={`text-sm font-bold whitespace-nowrap ${card.titleClass}`}>
                         {card.title}
                       </span>
                     </div>
                     {card.badge && (
                       <span
-                        className={`text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-md border shrink-0 ${card.badgeClass}`}
+                        className={`text-xs font-bold font-mono px-2 py-0.5 rounded-full border shrink-0 ${card.badgeClass}`}
                       >
                         {card.badge}
                       </span>
@@ -649,31 +658,31 @@ export default function AnalyticsPage() {
                   {/* Bottom row: Big Value (left) + Black/White breakdown (right) */}
                   <div className="flex items-center justify-between gap-3">
                     <div
-                      className={`text-3xl font-black tracking-tight leading-none font-mono tabular-nums ${card.valueColor}`}
+                      className={`text-3xl font-bold tracking-tight leading-none font-mono tabular-nums ${card.valueClass}`}
                     >
                       {card.value.toLocaleString()}
                     </div>
 
-                    <div className="pl-3 border-l border-slate-200/80 dark:border-slate-800 space-y-1 shrink-0 min-w-[112px]">
+                    <div className={`pl-3 border-l ${card.dividerClass} space-y-1 shrink-0 min-w-[112px]`}>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
-                          <span className="inline-flex items-center justify-center w-5 h-3.5 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
+                          <span className="inline-flex items-center justify-center w-5 h-3.5 rounded bg-white/85 dark:bg-slate-900/60 border border-black/5 dark:border-white/10">
                             <SmartBoxIllustration isWhite={false} className="w-4 h-auto" />
                           </span>
                           <span>Black</span>
                         </span>
-                        <strong className={`text-sm font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                        <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumClass}`}>
                           {card.blackVal.toLocaleString()}
                         </strong>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
-                          <span className="inline-flex items-center justify-center w-5 h-3.5 rounded bg-slate-200/90 dark:bg-slate-800/90">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
+                          <span className="inline-flex items-center justify-center w-5 h-3.5 rounded bg-white/85 dark:bg-slate-900/60 border border-black/5 dark:border-white/10">
                             <SmartBoxIllustration isWhite={true} className="w-4 h-auto" />
                           </span>
                           <span>White</span>
                         </span>
-                        <strong className={`text-sm font-mono font-black leading-none tabular-nums ${card.subNumColor}`}>
+                        <strong className={`text-sm font-mono font-bold leading-none tabular-nums ${card.subNumClass}`}>
                           {card.whiteVal.toLocaleString()}
                         </strong>
                       </div>
@@ -683,34 +692,34 @@ export default function AnalyticsPage() {
               ))}
 
               {/* Card 4: Incidents (reacts to Range filter) */}
-              <div className="bg-white dark:bg-[#0a1224] border border-slate-200 dark:border-slate-800 border-l-4 border-l-[#fdab3d] bg-gradient-to-r from-amber-500/[0.04] to-transparent rounded-2xl px-4 py-3.5 shadow-2xs space-y-2.5">
+              <div className="bg-amber-50/85 dark:bg-amber-500/[0.11] border-2 border-amber-400/70 dark:border-amber-500/50 rounded-2xl px-4 py-3.5 space-y-2.5 transition-all">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="size-2 rounded-full shrink-0 bg-[#fdab3d]" />
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                    <span className="size-2.5 rounded-full shrink-0 bg-amber-500" />
+                    <span className="text-sm font-bold text-amber-900 dark:text-amber-200 whitespace-nowrap">
                       Incidents
                     </span>
                   </div>
-                  <span className="text-[10px] font-bold font-mono px-1.5 py-0.5 rounded-md border shrink-0 bg-amber-500/15 text-amber-700 dark:text-[#fdab3d] border-amber-500/25">
+                  <span className="text-xs font-bold font-mono px-2 py-0.5 rounded-full border shrink-0 bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/25">
                     Last {rangeKpi.rangeLabel}
                   </span>
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
-                  <div className="text-3xl font-black tracking-tight leading-none font-mono tabular-nums text-amber-600 dark:text-[#fdab3d]">
+                  <div className="text-3xl font-bold tracking-tight leading-none font-mono tabular-nums text-amber-600 dark:text-amber-400">
                     {loadingIncTrend ? "--" : rangeKpi.totalAlerts.toLocaleString()}
                   </div>
 
-                  <div className="pl-3 border-l border-slate-200/80 dark:border-slate-800 space-y-1 shrink-0 min-w-[112px] text-[11px]">
+                  <div className="pl-3 border-l border-amber-200/80 dark:border-amber-500/20 space-y-1 shrink-0 min-w-[112px] text-[11px]">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400 font-semibold">Cellular</span>
-                      <strong className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                      <span className="text-slate-600 dark:text-slate-300 font-medium">Cellular</span>
+                      <strong className="font-mono font-bold text-amber-800 dark:text-amber-200">
                         {rangeKpi.cellAlerts.toLocaleString()}
                       </strong>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500 dark:text-slate-400 font-semibold">DVR / Modem</span>
-                      <strong className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                      <span className="text-slate-600 dark:text-slate-300 font-medium">DVR / Modem</span>
+                      <strong className="font-mono font-bold text-amber-800 dark:text-amber-200">
                         {rangeKpi.dvrAlerts + rangeKpi.modemAlerts > 0
                           ? `${rangeKpi.dvrAlerts}/${rangeKpi.modemAlerts}`
                           : "0/0"}
